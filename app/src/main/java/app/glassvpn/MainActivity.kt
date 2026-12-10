@@ -14,30 +14,37 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -46,20 +53,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import app.glassvpn.model.ThemeMode
 import app.glassvpn.ui.MainViewModel
+import app.glassvpn.ui.icons.HollowIcons
 import app.glassvpn.ui.screens.HomeScreen
 import app.glassvpn.ui.screens.ProfilesScreen
 import app.glassvpn.ui.screens.SettingsScreen
 import app.glassvpn.ui.theme.AppBackground
 import app.glassvpn.ui.theme.HollowTheme
 import app.glassvpn.ui.theme.LocalAppSettings
+import app.glassvpn.ui.theme.LocalHollowTokens
 import app.glassvpn.vpn.AppVpnService
 import app.glassvpn.vpn.VpnState
 import app.glassvpn.vpn.VpnStatus
@@ -68,7 +82,6 @@ class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
 
     companion object {
-        /** Открывающая активность должна сразу подключить VPN (например, плитка шторки). */
         const val EXTRA_CONNECT = "app.glassvpn.CONNECT"
     }
 
@@ -111,7 +124,6 @@ class MainActivity : ComponentActivity() {
                 val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
                 LaunchedEffect(Unit) {
                     if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    // Открыто из плитки шторки: довести подключение до конца.
                     if (intent?.getBooleanExtra(EXTRA_CONNECT, false) == true &&
                         state == VpnState.Disconnected
                     ) {
@@ -128,11 +140,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val items = listOf(
-                    Triple("Главная", Icons.Filled.Shield, Icons.Outlined.Shield),
-                    Triple("Серверы", Icons.Filled.Layers, Icons.Outlined.Layers),
-                    Triple("Настройки", Icons.Filled.Tune, Icons.Outlined.Tune),
-                )
+                val navItems = remember {
+                    listOf(
+                        "Туннель" to HollowIcons.Portal,
+                        "Серверы" to HollowIcons.Nodes,
+                        "Настройки" to HollowIcons.Sliders,
+                    )
+                }
 
                 CompositionLocalProvider(LocalAppSettings provides settings) {
                     AppBackground {
@@ -140,31 +154,30 @@ class MainActivity : ComponentActivity() {
                             containerColor = Color.Transparent,
                             snackbarHost = { SnackbarHost(snackbar) },
                             bottomBar = {
-                                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                                    items.forEachIndexed { index, (label, filled, outlined) ->
-                                        NavigationBarItem(
-                                            selected = tab == index,
-                                            onClick = {
-                                                if (tab != index && settings.haptics) {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                }
-                                                tab = index
-                                            },
-                                            icon = { Icon(if (tab == index) filled else outlined, label) },
-                                            label = { Text(label) },
-                                        )
-                                    }
-                                }
+                                InstrumentBottomBar(
+                                    items = navItems,
+                                    selected = tab,
+                                    onSelect = { index ->
+                                        if (tab != index && settings.haptics) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                        tab = index
+                                    },
+                                )
                             },
                         ) { pad ->
                             AnimatedContent(
                                 targetState = tab,
                                 modifier = Modifier.fillMaxSize().padding(pad),
                                 transitionSpec = {
-                                    val forward = targetState > initialState
-                                    val slide = if (forward) 1 else -1
-                                    (fadeIn(tween(240)) + slideInHorizontally(tween(260)) { slide * it / 10 }) togetherWith
-                                        (fadeOut(tween(150)) + slideOutHorizontally(tween(200)) { -slide * it / 10 })
+                                    if (settings.reduceMotion) {
+                                        fadeIn(tween(120)) togetherWith fadeOut(tween(100))
+                                    } else {
+                                        val forward = targetState > initialState
+                                        val slide = if (forward) 1 else -1
+                                        (fadeIn(tween(220)) + slideInHorizontally(tween(240)) { slide * it / 12 }) togetherWith
+                                            (fadeOut(tween(140)) + slideOutHorizontally(tween(180)) { -slide * it / 12 })
+                                    }
                                 },
                                 label = "screen",
                             ) { screen ->
@@ -176,6 +189,66 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstrumentBottomBar(
+    items: List<Pair<String, ImageVector>>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val tokens = LocalHollowTokens.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(cs.surfaceContainerLow)
+            .navigationBarsPadding(),
+    ) {
+        HorizontalDivider(thickness = 1.dp, color = tokens.hairline)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEachIndexed { idx, (label, icon) ->
+                val isSelected = idx == selected
+                val fg by animateColorAsState(
+                    if (isSelected) cs.primary else cs.onSurfaceVariant,
+                    tween(180),
+                    label = "navFg",
+                )
+                val bg by animateColorAsState(
+                    if (isSelected) cs.primaryContainer.copy(alpha = 0.55f) else Color.Transparent,
+                    tween(180),
+                    label = "navBg",
+                )
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(bg)
+                        .clickable(role = Role.Tab, onClick = { onSelect(idx) })
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier
+                            .width(if (isSelected) 20.dp else 0.dp)
+                            .height(2.5.dp)
+                            .clip(CircleShape)
+                            .background(cs.primary),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Icon(icon, label, tint = fg, modifier = Modifier.size(21.dp))
+                    Spacer(Modifier.height(3.dp))
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = fg, maxLines = 1)
                 }
             }
         }

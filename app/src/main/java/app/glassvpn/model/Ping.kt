@@ -2,6 +2,7 @@ package app.glassvpn.model
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -9,13 +10,26 @@ import java.net.Proxy
 import java.net.Socket
 import java.net.URL
 
-/** Результат проверки сервера. null в карте результатов = ещё не проверяли. */
+/** Результат проверки сервера. null в карте результатов означает, что замер ещё не выполнялся. */
 sealed interface PingResult {
     data object Testing : PingResult
     data class Ok(val ms: Int) : PingResult
     data object Failed : PingResult
     /** Проверить нельзя (например, AmneziaWG работает по UDP). */
     data class Unsupported(val label: String) : PingResult
+}
+
+/** Состояние реальной проверки выходного IP через туннель. */
+sealed interface ExitIpState {
+    data object Idle : ExitIpState
+    data object Loading : ExitIpState
+    data class Ok(
+        val ip: String,
+        val country: String,
+        val city: String,
+        val isp: String,
+    ) : ExitIpState
+    data class Failed(val reason: String) : ExitIpState
 }
 
 object Pinger {
@@ -39,12 +53,11 @@ object Pinger {
      * в том числе когда туннель включён.
      */
     suspend fun ping(p: Profile, timeoutMs: Int = 3000): PingResult {
-        val t = targetOf(p) ?: return PingResult.Unsupported(if (p is AwgProfile) "UDP" else "—")
+        val t = targetOf(p) ?: return PingResult.Unsupported(if (p is AwgProfile) "UDP" else "н/д")
         return withContext(Dispatchers.IO) {
             runCatching {
                 val addr = InetAddress.getByName(t.host)
                 var best = Long.MAX_VALUE
-                // Два замера, берём меньший: первый часто включает «холодный» маршрут.
                 for (attempt in 0 until 2) {
                     val ms = runCatching {
                         Socket().use { s ->
@@ -85,5 +98,39 @@ object Pinger {
             val (code, ms) = request()
             (if (code in 200..399) PingResult.Ok(ms) else PingResult.Failed) as PingResult
         }.getOrElse { PingResult.Failed }
+    }
+
+    /**
+     * Реальный запрос выходного IP и геолокации через локальный прокси Xray (127.0.0.1:10808).
+     * Возвращает реальные данные от ipwho.is или честную ошибку.
+     */
+    suspend fun checkExitIp(viaLocalProxy: Boolean): ExitIpState = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = URL("https://ipwho.is/")
+            val conn = (if (viaLocalProxy) {
+                val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", XrayConfigBuilder.LOCAL_SOCKS_PORT))
+                url.openConnection(proxy)
+            } else {
+                url.openConnection()
+            }) as HttpURLConnection
+            conn.connectTimeout = 7000
+            conn.readTimeout = 7000
+            conn.useCaches = false
+            conn.setRequestProperty("Accept", "application/json")
+            val code = conn.responseCode
+            if (code !in 200..299) error("HTTP $code")
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val json = JSONObject(body)
+            if (!json.optBoolean("success", true)) {
+                error(json.optString("message", "Сервис вернул ошибку"))
+            }
+            val ip = json.optString("ip", "").ifBlank { error("IP не получен") }
+            val country = json.optString("country", "")
+            val city = json.optString("city", "")
+            val isp = json.optJSONObject("connection")?.optString("isp", "") ?: ""
+            ExitIpState.Ok(ip = ip, country = country, city = city, isp = isp) as ExitIpState
+        }.getOrElse {
+            ExitIpState.Failed(it.message ?: "Не удалось определить выходной IP")
+        }
     }
 }

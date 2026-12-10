@@ -11,17 +11,38 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import app.glassvpn.MainActivity
-import app.glassvpn.model.Profile
 import app.glassvpn.model.AppSettings
+import app.glassvpn.model.Profile
 import app.glassvpn.model.ProfileStore
+import app.glassvpn.model.SessionRecord
 import app.glassvpn.model.SettingsStore
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 enum class VpnState { Disconnected, Connecting, Connected, Error }
+
+enum class LogLevel { Info, Ok, Warn, Error }
+
+data class LogEntry(
+    val id: Long,
+    val time: String,
+    val level: LogLevel,
+    val message: String,
+)
 
 /** Общее состояние для UI (сервис и Activity живут в одном процессе). */
 object VpnStatus {
@@ -29,6 +50,21 @@ object VpnStatus {
     val error = MutableStateFlow<String?>(null)
     val connectedAt = MutableStateFlow<Long?>(null)
     val traffic = MutableStateFlow(0L to 0L)
+    val activeProfileName = MutableStateFlow<String?>(null)
+    val activeProtocol = MutableStateFlow<String?>(null)
+    val logs = MutableStateFlow<List<LogEntry>>(emptyList())
+
+    private var seq = 0L
+
+    fun log(level: LogLevel, message: String) {
+        val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        val entry = LogEntry(++seq, ts, level, message)
+        logs.update { (listOf(entry) + it).take(120) }
+    }
+
+    fun clearLogs() {
+        logs.value = emptyList()
+    }
 }
 
 class AppVpnService : VpnService() {
@@ -39,9 +75,19 @@ class AppVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> disconnect()
+            ACTION_RECONNECT -> reconnect()
             else -> connect()
         }
         return START_NOT_STICKY
+    }
+
+    private fun reconnect() {
+        job?.cancel()
+        scope.launch {
+            VpnStatus.log(LogLevel.Info, "Переключение сервера: перезапуск туннеля")
+            teardown(stopService = false)
+            connect()
+        }
     }
 
     private fun connect() {
@@ -57,6 +103,9 @@ class AppVpnService : VpnService() {
                 val profile: Profile = store.profiles.first().firstOrNull { it.id == id }
                     ?: error("Профиль не выбран")
                 val settings = SettingsStore(applicationContext).settings.first()
+                VpnStatus.activeProfileName.value = profile.name
+                VpnStatus.activeProtocol.value = profile.protocolLabel
+                VpnStatus.log(LogLevel.Info, "Запуск: ${profile.name} (${profile.protocolLabel})")
                 SplitTunnel.validate(settings)
                 val e = engineFor(profile).also { engine = it }
                 e.start(
@@ -65,8 +114,12 @@ class AppVpnService : VpnService() {
                 )
                 VpnStatus.connectedAt.value = System.currentTimeMillis()
                 VpnStatus.state.value = VpnState.Connected
+                VpnStatus.log(
+                    LogLevel.Ok,
+                    "Туннель активен (DNS ${settings.remoteDns}, MTU ${settings.tunMtu}, IPv6 ${if (settings.ipv6) "вкл" else "выкл"})",
+                )
                 notificationManager.notify(NOTIF_ID, notification(VpnState.Connected))
-                while (isActive) {          // опрос статистики + обновление уведомления
+                while (isActive) {
                     e.traffic()?.let {
                         VpnStatus.traffic.value = it
                         notificationManager.notify(NOTIF_ID, notification(VpnState.Connected))
@@ -76,9 +129,11 @@ class AppVpnService : VpnService() {
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
-                VpnStatus.error.value = t.message ?: t.toString()
+                val msg = t.message ?: t.toString()
+                VpnStatus.error.value = msg
                 VpnStatus.state.value = VpnState.Error
-                teardown()
+                VpnStatus.log(LogLevel.Error, "Ошибка: $msg")
+                teardown(stopService = true)
             }
         }
     }
@@ -93,26 +148,55 @@ class AppVpnService : VpnService() {
             addRoute("::", 0)
         }
         addDnsServer(s.remoteDns)
-        addDnsServer("8.8.8.8")
+        if (s.remoteDns != "8.8.8.8") addDnsServer("8.8.8.8")
         setBlocking(false)
-        SplitTunnel.configure(this, s, packageName)   // сам клиент ходит напрямую + раздельное туннелирование
+        SplitTunnel.configure(this, s, packageName)
     }.establish()
 
     private fun disconnect() {
         job?.cancel()
-        scope.launch { teardown(); VpnStatus.state.value = VpnState.Disconnected }
+        scope.launch {
+            VpnStatus.log(LogLevel.Info, "Отключение туннеля")
+            teardown(stopService = true)
+            VpnStatus.state.value = VpnState.Disconnected
+        }
     }
 
-    private suspend fun teardown() {
+    private suspend fun teardown(stopService: Boolean) {
+        val started = VpnStatus.connectedAt.value
+        val name = VpnStatus.activeProfileName.value
+        val proto = VpnStatus.activeProtocol.value
+        val (rx, tx) = VpnStatus.traffic.value
+        if (started != null && name != null) {
+            val dur = ((System.currentTimeMillis() - started) / 1000L).coerceAtLeast(1L)
+            runCatching {
+                ProfileStore(applicationContext).recordSession(
+                    SessionRecord(
+                        id = UUID.randomUUID().toString(),
+                        profileName = name,
+                        protocol = proto ?: "VPN",
+                        startedAt = started,
+                        durationSec = dur,
+                        rxBytes = rx,
+                        txBytes = tx,
+                    )
+                )
+            }
+        }
         runCatching { engine?.stop() }
         engine = null
         VpnStatus.connectedAt.value = null
         VpnStatus.traffic.value = 0L to 0L
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        if (stopService) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
     }
 
-    override fun onRevoke() = disconnect()
+    override fun onRevoke() {
+        VpnStatus.log(LogLevel.Warn, "Разрешение VPN отозвано системой")
+        disconnect()
+    }
 
     override fun onDestroy() {
         scope.cancel()
@@ -130,12 +214,12 @@ class AppVpnService : VpnService() {
         )
     }
 
-    /** Живое уведомление: трафик + время работы (тикает через chronometer) + кнопка отключения. */
     private fun notification(state: VpnState): Notification {
         val (down, up) = VpnStatus.traffic.value
+        val title = VpnStatus.activeProfileName.value?.let { "hollow.vpn · $it" } ?: "hollow.vpn"
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(app.glassvpn.R.drawable.ic_notification)
-            .setContentTitle("hollow.vpn")
+            .setContentTitle(title)
             .setContentText(
                 when (state) {
                     VpnState.Connected -> "↓ ${fmt(down)}    ↑ ${fmt(up)}"
@@ -166,7 +250,7 @@ class AppVpnService : VpnService() {
         if (state == VpnState.Connected) {
             VpnStatus.connectedAt.value?.let {
                 builder.setWhen(it)
-                builder.setUsesChronometer(true)   // время работы в поле времени
+                builder.setUsesChronometer(true)
             }
         }
         if (Build.VERSION.SDK_INT >= 31) {
@@ -184,9 +268,11 @@ class AppVpnService : VpnService() {
 
     companion object {
         const val ACTION_STOP = "app.glassvpn.STOP"
+        const val ACTION_RECONNECT = "app.glassvpn.RECONNECT"
         private const val CHANNEL_ID = "vpn"
         private const val NOTIF_ID = 1
         fun start(c: Context) = c.startForegroundService(Intent(c, AppVpnService::class.java))
         fun stop(c: Context) = c.startService(Intent(c, AppVpnService::class.java).setAction(ACTION_STOP))
+        fun reconnect(c: Context) = c.startForegroundService(Intent(c, AppVpnService::class.java).setAction(ACTION_RECONNECT))
     }
 }

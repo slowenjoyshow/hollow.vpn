@@ -7,18 +7,17 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,18 +33,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -72,27 +64,37 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.glassvpn.model.AwgProfile
+import app.glassvpn.model.ExitIpState
 import app.glassvpn.model.PingResult
 import app.glassvpn.model.Pinger
-import app.glassvpn.model.Profile
-import app.glassvpn.model.Socks5Profile
 import app.glassvpn.model.VlessProfile
 import app.glassvpn.model.VmessProfile
 import app.glassvpn.model.XrayProfile
+import app.glassvpn.ui.DiagnosticsSheet
 import app.glassvpn.ui.MainViewModel
 import app.glassvpn.ui.PingChip
 import app.glassvpn.ui.fmtBytes
+import app.glassvpn.ui.icons.HollowIcons
+import app.glassvpn.ui.profileEndpoint
+import app.glassvpn.ui.protocolIcon
+import app.glassvpn.ui.theme.LocalHollowTokens
+import app.glassvpn.ui.theme.TelemetryMono
+import app.glassvpn.ui.theme.panel
 import app.glassvpn.vpn.VpnState
 import app.glassvpn.vpn.VpnStatus
 import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Unit = {}) {
@@ -103,8 +105,12 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
     val profile by vm.selected.collectAsState()
     val pings by vm.pings.collectAsState()
     val settings by vm.settings.collectAsState()
+    val exitIp by vm.exitIp.collectAsState()
     val haptic = LocalHapticFeedback.current
     val cs = MaterialTheme.colorScheme
+    val tokens = LocalHollowTokens.current
+
+    var showDiag by remember { mutableStateOf(false) }
 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(since) {
@@ -114,7 +120,6 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
         }
     }
 
-    // Скорость: раз в секунду считаем прирост суммарного трафика.
     val downHistory = remember { mutableStateListOf<Float>() }
     val upHistory = remember { mutableStateListOf<Float>() }
     var downSpeed by remember { mutableFloatStateOf(0f) }
@@ -124,6 +129,7 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
         upHistory.clear()
         downSpeed = 0f
         upSpeed = 0f
+        if (state != VpnState.Connected) vm.resetExitIp()
         if (state == VpnState.Connected) {
             var last = VpnStatus.traffic.value
             while (true) {
@@ -142,7 +148,6 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
         }
     }
 
-    // Реальная задержка через туннель (только для ядер на базе Xray).
     var tunnelPing by remember { mutableStateOf<PingResult?>(null) }
     LaunchedEffect(state, profile?.id) {
         tunnelPing = null
@@ -157,139 +162,198 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
         }
     }
 
-    val heroBg by animateColorAsState(
-        when (state) {
-            VpnState.Connected -> cs.primaryContainer
-            VpnState.Connecting -> cs.secondaryContainer
-            VpnState.Error -> cs.errorContainer
-            VpnState.Disconnected -> cs.surfaceContainerHigh
-        },
-        tween(450), label = "heroBg",
-    )
-    val heroFg by animateColorAsState(
-        when (state) {
-            VpnState.Connected -> cs.onPrimaryContainer
-            VpnState.Connecting -> cs.onSecondaryContainer
-            VpnState.Error -> cs.onErrorContainer
-            VpnState.Disconnected -> cs.onSurface
-        },
-        tween(450), label = "heroFg",
-    )
-
     Column(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
-            .padding(horizontal = 20.dp)
-            .padding(top = 16.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = 18.dp)
+            .padding(top = 14.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("hollow.vpn", style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
-                Text("Приватный туннель", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+        // ---------- Верхняя приборная шапка ----------
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(cs.surfaceContainerHigh)
+                    .border(BorderStroke(1.dp, tokens.hairline), MaterialTheme.shapes.small),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(HollowIcons.Portal, null, tint = cs.primary, modifier = Modifier.size(20.dp))
             }
-            StatusPill(state)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "hollow.vpn",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = cs.onSurface,
+                )
+                Text(
+                    if (settings.splitMode.name == "Off") "Весь трафик" else "Раздельное туннелирование",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+            StatusIndicator(state)
         }
 
-        // ---------- главная карточка ----------
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = heroBg,
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                ConnectButton(
-                    state = state,
-                    enabled = profile != null,
-                    onClick = {
-                        if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onToggle()
-                    },
+        // ---------- Главный фокус: модуль подключения «Полый портал» ----------
+        val heroBorder by animateColorAsState(
+            when (state) {
+                VpnState.Connected -> cs.primary.copy(alpha = 0.65f)
+                VpnState.Connecting -> cs.primary.copy(alpha = 0.35f)
+                VpnState.Error -> tokens.signalBad.copy(alpha = 0.65f)
+                VpnState.Disconnected -> tokens.hairline
+            },
+            tween(320),
+            label = "heroBorder",
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .panel(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    container = cs.surfaceContainer,
+                    borderColor = heroBorder,
                 )
-                Spacer(Modifier.height(12.dp))
-                AnimatedContent(
-                    targetState = state,
-                    transitionSpec = {
-                        (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.92f)) togetherWith
-                            (fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.96f))
-                    },
-                    label = "status",
-                ) { s ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            when (s) {
-                                VpnState.Disconnected -> "Отключено"
-                                VpnState.Connecting -> "Подключение…"
-                                VpnState.Connected -> "Подключено"
-                                VpnState.Error -> "Ошибка"
-                            },
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = heroFg,
-                        )
-                        Text(
-                            when (s) {
-                                VpnState.Disconnected -> if (profile == null) "Сначала добавь профиль" else "Нажми, чтобы включить защиту"
-                                VpnState.Connecting -> "Устанавливаем защищённый канал"
-                                VpnState.Connected -> "Трафик зашифрован"
-                                VpnState.Error -> "Проверь конфигурацию профиля"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = heroFg.copy(alpha = 0.75f),
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-                AnimatedVisibility(visible = state == VpnState.Connected && since != null) {
-                    val sec = (((now - (since ?: now)) / 1000).coerceAtLeast(0))
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            PortalConnectDial(
+                state = state,
+                enabled = profile != null,
+                reduceMotion = settings.reduceMotion,
+                onClick = {
+                    if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onToggle()
+                },
+            )
+            Spacer(Modifier.height(14.dp))
+            AnimatedContent(
+                targetState = state,
+                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
+                label = "heroStatus",
+            ) { s ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        String.format(Locale.US, "%02d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60),
-                        modifier = Modifier.padding(top = 10.dp),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 2.sp,
-                        color = heroFg,
+                        when (s) {
+                            VpnState.Disconnected -> "Отключено"
+                            VpnState.Connecting -> "Подключение…"
+                            VpnState.Connected -> "Туннель активен"
+                            VpnState.Error -> "Сбой подключения"
+                        },
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = if (s == VpnState.Error) tokens.signalBad else cs.onSurface,
                     )
-                }
-                AnimatedVisibility(visible = error != null && state == VpnState.Error) {
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        error.orEmpty(),
-                        modifier = Modifier.padding(top = 12.dp),
+                        when (s) {
+                            VpnState.Disconnected -> if (profile == null) "Добавь сервер во вкладке «Серверы»" else "Нажми на портал для запуска"
+                            VpnState.Connecting -> "Установка зашифрованного канала"
+                            VpnState.Connected -> "DNS ${settings.remoteDns} · MTU ${settings.tunMtu}"
+                            VpnState.Error -> "Проверь профиль или журнал событий"
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = heroFg,
+                        color = cs.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
                 }
             }
+
+            AnimatedVisibility(visible = state == VpnState.Connected && since != null) {
+                val sec = (((now - (since ?: now)) / 1000).coerceAtLeast(0))
+                Text(
+                    String.format(Locale.US, "%02d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60),
+                    modifier = Modifier.padding(top = 12.dp),
+                    style = MaterialTheme.typography.headlineSmall.merge(TelemetryMono),
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.5.sp,
+                    color = cs.primary,
+                )
+            }
+
+            AnimatedVisibility(visible = error != null && state == VpnState.Error) {
+                Text(
+                    error.orEmpty(),
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .background(tokens.signalBadContainer)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.onSignalBadContainer,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
 
-        // ---------- сервер ----------
+        // ---------- Быстрые действия прибора ----------
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            QuickToolButton(
+                icon = HollowIcons.Target,
+                label = "Лучший",
+                onClick = { vm.pickBest() },
+                modifier = Modifier.weight(1f),
+            )
+            QuickToolButton(
+                icon = HollowIcons.Globe,
+                label = "Внешний IP",
+                active = exitIp is ExitIpState.Ok,
+                onClick = { vm.checkExitIp() },
+                modifier = Modifier.weight(1f),
+            )
+            QuickToolButton(
+                icon = HollowIcons.Log,
+                label = "Журнал",
+                onClick = { showDiag = true },
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        // ---------- Результат реальной проверки внешнего IP ----------
+        AnimatedVisibility(visible = exitIp !is ExitIpState.Idle) {
+            ExitIpPanel(exitIp, onRetry = { vm.checkExitIp() })
+        }
+
+        // ---------- Активный сервер ----------
         val current = profile
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(MaterialTheme.shapes.large)
-                .background(cs.surfaceContainer)
+                .panel(shape = MaterialTheme.shapes.large, container = cs.surfaceContainer)
                 .clickable(onClick = onOpenProfiles)
-                .padding(16.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(48.dp).clip(CircleShape).background(cs.secondaryContainer),
+                Modifier
+                    .size(44.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(cs.surfaceContainerHigh)
+                    .border(BorderStroke(1.dp, tokens.hairline), MaterialTheme.shapes.medium),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.Shield, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(24.dp))
+                Icon(
+                    if (current != null) protocolIcon(current) else HollowIcons.Nodes,
+                    null,
+                    tint = if (current != null) cs.primary else cs.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
             }
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Активный сервер", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                Text("Активный узел", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                 Text(
-                    current?.name ?: "Не выбран",
+                    current?.name ?: "Узел не выбран",
                     style = MaterialTheme.typography.titleMedium,
                     color = cs.onSurface,
                     maxLines = 1,
@@ -297,7 +361,7 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
                 )
                 if (current != null) {
                     Text(
-                        "${current.protocolLabel} · ${profileDetail(current)}",
+                        "${current.protocolLabel} · ${profileEndpoint(current)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                         maxLines = 1,
@@ -307,245 +371,425 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
             }
             if (current != null) {
                 PingChip(pings[current.id], onClick = { vm.pingProfile(current) })
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(6.dp))
             }
-            Icon(Icons.Filled.ChevronRight, null, tint = cs.onSurfaceVariant)
+            Icon(HollowIcons.ChevronRight, "Выбрать сервер", tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
 
+        // ---------- Реальная задержка через туннель (Xray) ----------
         AnimatedVisibility(visible = tunnelPing != null) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.large)
-                    .background(cs.surfaceContainerLow)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .panel(shape = MaterialTheme.shapes.medium, container = cs.surfaceContainerLow)
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Icon(HollowIcons.Pulse, null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Задержка через туннель", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-                    Text("Реальный запрос в интернет через сервер", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text("Задержка через туннель", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
+                    Text("Реальный HTTPS-запрос через сервер", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
                 PingChip(tunnelPing)
             }
         }
 
-        // ---------- скорость ----------
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SpeedCard("Загрузка", downSpeed, traffic.first, Icons.Filled.ArrowDownward, cs.primary, cs.primaryContainer, cs.onPrimaryContainer, Modifier.weight(1f))
-            SpeedCard("Отдача", upSpeed, traffic.second, Icons.Filled.ArrowUpward, cs.tertiary, cs.tertiaryContainer, cs.onTertiaryContainer, Modifier.weight(1f))
+        // ---------- Телеметрия скорости (асимметричный блок) ----------
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TelemetryCounter(
+                label = "Входящий",
+                speed = downSpeed,
+                total = traffic.first,
+                icon = HollowIcons.ArrowDown,
+                accent = cs.primary,
+                modifier = Modifier.weight(1f),
+            )
+            TelemetryCounter(
+                label = "Исходящий",
+                speed = upSpeed,
+                total = traffic.second,
+                icon = HollowIcons.ArrowUp,
+                accent = cs.secondary,
+                modifier = Modifier.weight(1f),
+            )
         }
 
+        // ---------- Осциллограмма трафика за 60 секунд ----------
         AnimatedVisibility(visible = state == VpnState.Connected) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.large)
-                    .background(cs.surfaceContainer)
-                    .padding(16.dp),
+                    .panel(shape = MaterialTheme.shapes.large, container = cs.surfaceContainer)
+                    .padding(14.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Скорость за минуту", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f))
+                    Text("График за 60 сек", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f))
                     val peak = maxOf(downHistory.maxOrNull() ?: 0f, upHistory.maxOrNull() ?: 0f)
-                    Text("пик ${fmtBytes(peak.toLong())}/с", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                    Text(
+                        "пик ${fmtBytes(peak.toLong())}/с",
+                        style = MaterialTheme.typography.labelMedium.merge(TelemetryMono),
+                        color = cs.onSurfaceVariant,
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
-                SpeedGraph(downHistory, upHistory, Modifier.fillMaxWidth().height(110.dp))
+                SpeedGraph(downHistory, upHistory, Modifier.fillMaxWidth().height(104.dp))
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Legend(cs.primary, "загрузка")
-                    Legend(cs.tertiary, "отдача")
+                    LegendDot(cs.primary, "входящий")
+                    LegendDot(cs.secondary, "исходящий")
                 }
             }
         }
     }
+
+    if (showDiag) {
+        DiagnosticsSheet(vm = vm, onDismiss = { showDiag = false })
+    }
 }
 
 @Composable
-private fun StatusPill(state: VpnState) {
+private fun StatusIndicator(state: VpnState) {
     val cs = MaterialTheme.colorScheme
+    val tokens = LocalHollowTokens.current
     val dot by animateColorAsState(
         when (state) {
-            VpnState.Connected -> Color(0xFF4ADE80)
+            VpnState.Connected -> tokens.signalOk
             VpnState.Connecting -> cs.primary
-            VpnState.Error -> cs.error
+            VpnState.Error -> tokens.signalBad
             VpnState.Disconnected -> cs.outline
         },
-        label = "dot",
+        label = "statusDot",
     )
     Row(
-        Modifier.clip(CircleShape).background(cs.surfaceContainerHighest).padding(horizontal = 14.dp, vertical = 8.dp),
+        Modifier
+            .clip(MaterialTheme.shapes.small)
+            .background(cs.surfaceContainerHigh)
+            .border(BorderStroke(1.dp, tokens.hairline), MaterialTheme.shapes.small)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(9.dp).clip(CircleShape).background(dot))
-        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+        Spacer(Modifier.width(7.dp))
         Text(
             when (state) {
                 VpnState.Connected -> "онлайн"
-                VpnState.Connecting -> "соединяем"
+                VpnState.Connecting -> "соединение"
                 VpnState.Error -> "ошибка"
                 VpnState.Disconnected -> "офлайн"
             },
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium.merge(TelemetryMono),
             color = cs.onSurface,
         )
     }
 }
 
-/** Большая кнопка: форма «перетекает» из круга в скруглённый квадрат, вокруг расходятся кольца. */
-/** Расходящиеся кольца. Бесконечная анимация живёт только пока VPN подключается или работает, в покое кадры не тратятся. */
+/**
+ * Тактильный приборный диск подключения в мотиве «Полый портал».
+ * 24 калибровочных деления по окружности, вращающаяся дуга при подключении и центральное ядро.
+ */
 @Composable
-private fun PulseRings(connecting: Boolean, ringColor: Color) {
-    val infinite = rememberInfiniteTransition(label = "rings")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(if (connecting) 1400 else 3400, easing = LinearEasing)),
-        label = "phase",
-    )
-    Canvas(Modifier.fillMaxSize()) {
-        val inner = size.minDimension * 0.33f
-        val outer = size.minDimension * 0.5f
-        for (i in 0 until 3) {
-            val p = (phase + i / 3f) % 1f
-            drawCircle(
-                color = ringColor.copy(alpha = (1f - p) * (if (connecting) 0.45f else 0.30f)),
-                radius = inner + (outer - inner) * p,
-                center = center,
-                style = Stroke(width = 3f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ConnectButton(state: VpnState, enabled: Boolean, onClick: () -> Unit) {
+private fun PortalConnectDial(
+    state: VpnState,
+    enabled: Boolean,
+    reduceMotion: Boolean,
+    onClick: () -> Unit,
+) {
     val cs = MaterialTheme.colorScheme
+    val tokens = LocalHollowTokens.current
     val connected = state == VpnState.Connected
     val connecting = state == VpnState.Connecting
+    val isError = state == VpnState.Error
 
-    val corner by animateIntAsState(
-        when (state) {
-            VpnState.Connected -> 30
-            VpnState.Connecting -> 40
-            VpnState.Error -> 36
-            VpnState.Disconnected -> 50
-        },
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-        label = "corner",
+    val sweepAngle = if (connecting && !reduceMotion) {
+        val infinite = rememberInfiniteTransition(label = "dial")
+        val a by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing)),
+            label = "sweep",
+        )
+        a
+    } else {
+        0f
+    }
+
+    val coreScale by animateFloatAsState(
+        if (connected) 1.03f else 1f,
+        spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "coreScale",
     )
-    val container by animateColorAsState(
+    val ringColor by animateColorAsState(
+        when (state) {
+            VpnState.Connected -> cs.primary
+            VpnState.Connecting -> cs.primary
+            VpnState.Error -> tokens.signalBad
+            VpnState.Disconnected -> cs.onSurface.copy(alpha = 0.72f)
+        },
+        tween(320),
+        label = "ringColor",
+    )
+    val coreBg by animateColorAsState(
         when (state) {
             VpnState.Connected -> cs.primary
             VpnState.Connecting -> cs.primaryContainer
-            VpnState.Error -> cs.errorContainer
-            VpnState.Disconnected -> cs.surfaceContainerHighest
+            VpnState.Error -> tokens.signalBadContainer
+            VpnState.Disconnected -> cs.surfaceContainerHigh
         },
-        tween(350), label = "btnBg",
+        tween(320),
+        label = "coreBg",
     )
-    val content by animateColorAsState(
+    val coreDot by animateColorAsState(
         when (state) {
             VpnState.Connected -> cs.onPrimary
-            VpnState.Connecting -> cs.onPrimaryContainer
-            VpnState.Error -> cs.onErrorContainer
+            VpnState.Connecting -> cs.primary
+            VpnState.Error -> tokens.signalBad
             VpnState.Disconnected -> cs.primary
         },
-        tween(350), label = "btnFg",
+        tween(320),
+        label = "coreDot",
     )
-    val scale by animateFloatAsState(
-        if (connected) 1.04f else 1f,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "btnScale",
-    )
-    val ringColor = cs.primary
 
-    Box(Modifier.size(236.dp), contentAlignment = Alignment.Center) {
-        if (connected || connecting) PulseRings(connecting, ringColor)
-        Box(
-            Modifier
-                .size(152.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
+    val desc = if (connected) "Отключить VPN" else "Подключить VPN"
+
+    Box(
+        Modifier
+            .size(216.dp)
+            .semantics { contentDescription = desc },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = size.minDimension * 0.46f
+            val tickInner = r - 7.dp.toPx()
+            val tickOuter = r
+            val tickCount = 24
+            for (i in 0 until tickCount) {
+                val deg = i * (360f / tickCount) - 90f
+                val rad = deg * (PI / 180.0)
+                val major = i % 6 == 0
+                val inner = if (major) tickInner - 3.dp.toPx() else tickInner
+                val color = when {
+                    connected -> cs.primary.copy(alpha = if (major) 0.85f else 0.35f)
+                    isError -> tokens.signalBad.copy(alpha = if (major) 0.7f else 0.25f)
+                    else -> tokens.hairlineStrong.copy(alpha = if (major) 0.9f else 0.45f)
                 }
-                .clip(RoundedCornerShape(corner))
-                .background(container)
-                .clickable(enabled = enabled, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (connecting) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(114.dp),
-                    color = content,
-                    strokeWidth = 3.dp,
-                    trackColor = content.copy(alpha = 0.15f),
+                drawLine(
+                    color = color,
+                    start = Offset(center.x + (inner * cos(rad)).toFloat(), center.y + (inner * sin(rad)).toFloat()),
+                    end = Offset(center.x + (tickOuter * cos(rad)).toFloat(), center.y + (tickOuter * sin(rad)).toFloat()),
+                    strokeWidth = if (major) 2.2.dp.toPx() else 1.2.dp.toPx(),
+                    cap = StrokeCap.Round,
                 )
             }
-            Icon(
-                Icons.Filled.PowerSettingsNew,
-                if (connected) "Отключить" else "Подключить",
-                modifier = Modifier.size(64.dp),
-                tint = content,
-            )
+
+            // Вращающаяся дуга состояния при подключении
+            val arcR = r - 15.dp.toPx()
+            val topLeft = Offset(center.x - arcR, center.y - arcR)
+            val arcSize = Size(arcR * 2f, arcR * 2f)
+            if (connecting) {
+                drawArc(
+                    color = cs.primary,
+                    startAngle = sweepAngle - 90f,
+                    sweepAngle = 96f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round),
+                )
+            } else if (connected) {
+                drawArc(
+                    color = cs.primary.copy(alpha = 0.28f),
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
+        }
+
+        // Тактильная кнопка портала в центре
+        Box(
+            Modifier
+                .size(134.dp)
+                .graphicsLayer {
+                    scaleX = coreScale
+                    scaleY = coreScale
+                }
+                .clip(CircleShape)
+                .background(coreBg)
+                .border(BorderStroke(1.5.dp, if (connected) cs.primary else tokens.hairlineStrong), CircleShape)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(64.dp)) {
+                val strokeW = 5.5.dp.toPx()
+                val pad = strokeW / 2f + 2.dp.toPx()
+                val arcSize = Size(size.width - pad * 2f, size.height - pad * 2f)
+                val arcColor = if (connected) cs.onPrimary else ringColor
+                // Разомкнутое кольцо «Полый портал»
+                drawArc(
+                    color = arcColor,
+                    startAngle = -52f,
+                    sweepAngle = 284f,
+                    useCenter = false,
+                    topLeft = Offset(pad, pad),
+                    size = arcSize,
+                    style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                )
+                // Центральное ядро портала
+                drawCircle(
+                    color = coreDot,
+                    radius = 7.5.dp.toPx(),
+                    center = center,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun SpeedCard(
+private fun QuickToolButton(
+    icon: ImageVector,
+    label: String,
+    active: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    val tokens = LocalHollowTokens.current
+    val bg = if (active) cs.primaryContainer else cs.surfaceContainer
+    val fg = if (active) cs.onPrimaryContainer else cs.onSurface
+    val border = if (active) cs.primary.copy(alpha = 0.5f) else tokens.hairline
+
+    Row(
+        modifier
+            .clip(MaterialTheme.shapes.medium)
+            .background(bg)
+            .border(BorderStroke(1.dp, border), MaterialTheme.shapes.medium)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = if (active) cs.primary else cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ExitIpPanel(state: ExitIpState, onRetry: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val tokens = LocalHollowTokens.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .panel(shape = MaterialTheme.shapes.medium, container = cs.surfaceContainerLow)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when (state) {
+            ExitIpState.Loading -> {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.primary)
+                Spacer(Modifier.width(10.dp))
+                Text("Определяем выходной IP…", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            is ExitIpState.Ok -> {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(tokens.signalOk))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        state.ip,
+                        style = MaterialTheme.typography.titleSmall.merge(TelemetryMono),
+                        color = cs.onSurface,
+                    )
+                    val geo = listOf(state.country, state.city, state.isp).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (geo.isNotBlank()) {
+                        Text(geo, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            is ExitIpState.Failed -> {
+                Icon(HollowIcons.Alert, null, tint = tokens.signalBad, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(state.reason, style = MaterialTheme.typography.bodySmall, color = tokens.signalBad, modifier = Modifier.weight(1f))
+                Text(
+                    "Повтор",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = cs.primary,
+                    modifier = Modifier.clickable(onClick = onRetry).padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            ExitIpState.Idle -> Unit
+        }
+    }
+}
+
+@Composable
+private fun TelemetryCounter(
     label: String,
     speed: Float,
     total: Long,
     icon: ImageVector,
-    tint: Color,
-    container: Color,
-    onContainer: Color,
+    accent: Color,
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     Column(
-        modifier.clip(MaterialTheme.shapes.large).background(cs.surfaceContainer).padding(16.dp),
+        modifier
+            .panel(shape = MaterialTheme.shapes.large, container = cs.surfaceContainer)
+            .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(34.dp).clip(CircleShape).background(container),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, null, tint = onContainer, modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Icon(icon, null, tint = accent, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             "${fmtBytes(speed.toLong())}/с",
-            style = MaterialTheme.typography.titleLarge,
-            color = tint,
+            style = MaterialTheme.typography.titleLarge.merge(TelemetryMono),
+            color = cs.onSurface,
             maxLines = 1,
         )
-        Text("всего ${fmtBytes(total)}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+        Text(
+            "всего ${fmtBytes(total)}",
+            style = MaterialTheme.typography.labelSmall.merge(TelemetryMono),
+            color = cs.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 
 @Composable
-private fun Legend(color: Color, text: String) {
+private fun LegendDot(color: Color, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun SpeedGraph(down: List<Float>, up: List<Float>, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
+    val tokens = LocalHollowTokens.current
     val c1 = cs.primary
-    val c2 = cs.tertiary
-    val grid = cs.outlineVariant
+    val c2 = cs.secondary
+    val grid = tokens.hairline
     Canvas(modifier) {
         val maxV = maxOf(1f, down.maxOrNull() ?: 0f, up.maxOrNull() ?: 0f) * 1.15f
         for (i in 1..3) {
             val y = size.height * i / 4f
-            drawLine(grid.copy(alpha = 0.5f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+            drawLine(grid, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
         }
         drawSeries(down, maxV, c1)
         drawSeries(up, maxV, c2)
@@ -572,14 +816,6 @@ private fun DrawScope.drawSeries(values: List<Float>, maxV: Float, color: Color)
     }
     fill.lineTo(size.width, size.height)
     fill.close()
-    drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = 0.28f), Color.Transparent)))
-    drawPath(line, color, style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-}
-
-private fun profileDetail(p: Profile): String = when (p) {
-    is VlessProfile -> "${p.host}:${p.port} · ${p.network.uppercase()}"
-    is VmessProfile -> "${p.host}:${p.port} · ${p.network.uppercase()}"
-    is Socks5Profile -> "${p.host}:${p.port}"
-    is XrayProfile -> p.endpoint.ifBlank { "Готовый JSON-конфиг Xray" }
-    is AwgProfile -> "Конфиг AmneziaWG"
+    drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = 0.22f), Color.Transparent)))
+    drawPath(line, color, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 }

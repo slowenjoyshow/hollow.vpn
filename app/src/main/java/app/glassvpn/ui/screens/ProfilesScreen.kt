@@ -6,11 +6,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -28,66 +29,46 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.UploadFile
-import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material.icons.filled.Speed
-import app.glassvpn.model.PingResult
-import app.glassvpn.ui.PingChip
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.glassvpn.model.AwgProfile
+import app.glassvpn.model.PingResult
 import app.glassvpn.model.Profile
 import app.glassvpn.model.Socks5Profile
 import app.glassvpn.model.VlessProfile
@@ -95,7 +76,32 @@ import app.glassvpn.model.VmessProfile
 import app.glassvpn.model.XrayProfile
 import app.glassvpn.ui.ImportState
 import app.glassvpn.ui.MainViewModel
+import app.glassvpn.ui.PingChip
+import app.glassvpn.ui.icons.HollowIcons
+import app.glassvpn.ui.profileEndpoint
+import app.glassvpn.ui.protocolIcon
+import app.glassvpn.ui.theme.LocalHollowTokens
+import app.glassvpn.ui.theme.TelemetryMono
 import app.glassvpn.ui.theme.panel
+import java.util.Locale
+
+private enum class ProtoFilter(val label: String) {
+    All("Все"),
+    Vless("VLESS"),
+    Vmess("VMess"),
+    Xray("Xray"),
+    Awg("AmneziaWG"),
+    Socks5("SOCKS5"),
+}
+
+private fun Profile.matchesFilter(f: ProtoFilter): Boolean = when (f) {
+    ProtoFilter.All -> true
+    ProtoFilter.Vless -> this is VlessProfile
+    ProtoFilter.Vmess -> this is VmessProfile
+    ProtoFilter.Xray -> this is XrayProfile
+    ProtoFilter.Awg -> this is AwgProfile
+    ProtoFilter.Socks5 -> this is Socks5Profile
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,67 +111,119 @@ fun ProfilesScreen(vm: MainViewModel) {
     val importState by vm.importState.collectAsState()
     val subs by vm.subscriptions.collectAsState()
     val refreshing by vm.refreshing.collectAsState()
-    var sheet by remember { mutableStateOf(false) }
     val pings by vm.pings.collectAsState()
     val settings by vm.settings.collectAsState()
+
+    var addSheet by remember { mutableStateOf(false) }
+    var inspectProfile by remember { mutableStateOf<Profile?>(null) }
+    var query by remember { mutableStateOf("") }
+    var onlyFav by remember { mutableStateOf(false) }
+    var protoFilter by remember { mutableStateOf(ProtoFilter.All) }
+
     LaunchedEffect(settings.autoPing, profiles.size) {
         if (settings.autoPing) {
             val missing = profiles.filter { pings[it.id] == null }
             if (missing.isNotEmpty()) vm.pingMany(missing)
         }
     }
-    val cs = MaterialTheme.colorScheme
 
+    val cs = MaterialTheme.colorScheme
+    val tokens = LocalHollowTokens.current
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { vm.importUri(it) }
     }
 
+    val availableFilters = remember(profiles) {
+        val present = ProtoFilter.entries.filter { it != ProtoFilter.All && profiles.any { p -> p.matchesFilter(it) } }
+        if (present.size > 1) listOf(ProtoFilter.All) + present else emptyList()
+    }
+    LaunchedEffect(availableFilters) {
+        if (protoFilter != ProtoFilter.All && protoFilter !in availableFilters) protoFilter = ProtoFilter.All
+    }
+
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 24.dp)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 18.dp)) {
             Row(
-                Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Серверы", style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
                     Text(
-                        if (profiles.isEmpty()) "Нет сохранённых конфигураций" else "${profiles.size} конфигураций",
-                        style = MaterialTheme.typography.bodySmall,
+                        if (profiles.isEmpty()) "Конфигурации не добавлены" else "Узлов: ${profiles.size}",
+                        style = MaterialTheme.typography.labelMedium.merge(TelemetryMono),
                         color = cs.onSurfaceVariant,
                     )
                 }
                 if (profiles.isNotEmpty()) {
                     IconButton(onClick = { vm.pingAll() }) {
-                        Icon(Icons.Filled.Speed, "Проверить пинг", tint = cs.primary)
+                        Icon(HollowIcons.Pulse, "Проверить пинг всех серверов", tint = cs.primary, modifier = Modifier.size(22.dp))
                     }
                 }
                 if (subs.isNotEmpty()) {
                     if (refreshing) {
-                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                        CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp, color = cs.primary)
                     } else {
-                        androidx.compose.material3.IconButton(onClick = { vm.refreshSubscriptions() }) {
-                            Icon(Icons.Filled.Refresh, "Обновить подписки", tint = cs.primary)
+                        IconButton(onClick = { vm.refreshSubscriptions() }) {
+                            Icon(HollowIcons.Sync, "Обновить подписки", tint = cs.primary, modifier = Modifier.size(22.dp))
                         }
                     }
                 }
             }
 
             if (profiles.isNotEmpty()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    placeholder = { Text("Поиск по имени или адресу") },
+                    leadingIcon = { Icon(HollowIcons.Search, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant) },
+                    trailingIcon = if (query.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(HollowIcons.Close, "Очистить поиск", Modifier.size(18.dp))
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                )
+
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     FilterChip(
                         selected = settings.sortByPing,
                         onClick = { vm.updateSettings { it.copy(sortByPing = !it.sortByPing) } },
                         label = { Text("По пингу") },
-                        leadingIcon = { Icon(Icons.Filled.Speed, null, Modifier.size(18.dp)) },
+                        leadingIcon = { Icon(HollowIcons.Pulse, null, Modifier.size(16.dp)) },
                     )
+                    if (settings.favoriteIds.isNotEmpty()) {
+                        FilterChip(
+                            selected = onlyFav,
+                            onClick = { onlyFav = !onlyFav },
+                            label = { Text("Избранные") },
+                            leadingIcon = { Icon(HollowIcons.StarFilled, null, Modifier.size(15.dp)) },
+                        )
+                    }
                     AssistChip(
                         onClick = { vm.pickBest() },
-                        label = { Text("Лучший сервер") },
-                        leadingIcon = { Icon(Icons.Filled.Bolt, null, Modifier.size(18.dp)) },
+                        label = { Text("Лучший") },
+                        leadingIcon = { Icon(HollowIcons.Target, null, Modifier.size(16.dp)) },
                     )
+                    availableFilters.forEach { f ->
+                        if (f != ProtoFilter.All) {
+                            FilterChip(
+                                selected = protoFilter == f,
+                                onClick = { protoFilter = if (protoFilter == f) ProtoFilter.All else f },
+                                label = { Text(f.label) },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -175,57 +233,95 @@ fun ProfilesScreen(vm: MainViewModel) {
             }
 
             if (profiles.isEmpty()) {
-                EmptyProfiles(Modifier.fillMaxWidth().weight(1f))
+                EmptyProfiles(
+                    title = "Серверов пока нет",
+                    subtitle = "Вставь ссылку vless://, vmess://, подписку или выбери файл конфигурации.",
+                    onAdd = {
+                        vm.resetImport()
+                        addSheet = true
+                    },
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
             } else {
-                val subIds = subs.flatMap { it.profileIds }.toSet()
-                val order: (List<Profile>) -> List<Profile> = { list ->
-                    if (settings.sortByPing) list.sortedBy { (pings[it.id] as? PingResult.Ok)?.ms ?: Int.MAX_VALUE } else list
+                val q = query.trim().lowercase(Locale.getDefault())
+                val filtered = profiles.filter { p ->
+                    val okFav = !onlyFav || p.id in settings.favoriteIds
+                    val okProto = p.matchesFilter(protoFilter)
+                    val okQuery = q.isEmpty() ||
+                        p.name.lowercase(Locale.getDefault()).contains(q) ||
+                        profileEndpoint(p).lowercase(Locale.US).contains(q) ||
+                        p.protocolLabel.lowercase(Locale.US).contains(q)
+                    okFav && okProto && okQuery
                 }
-                val groups = buildList {
-                    subs.forEach { sub ->
-                        add(ProfileGroup(sub.id, sub.name, sub.announce, order(profiles.filter { it.id in sub.profileIds }), true))
-                    }
-                    val own = profiles.filter { it.id !in subIds }
-                    if (own.isNotEmpty()) add(ProfileGroup("own", "Мои конфиги", "", order(own), false))
-                }.filter { it.items.isNotEmpty() || it.isSub }
 
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 96.dp),
-                ) {
-                    groups.forEach { g ->
-                        val showHeader = g.isSub || groups.size > 1
-                        val open = g.id !in settings.collapsedGroups
-                        if (showHeader) {
-                            item(key = "h-${g.id}") {
-                                GroupHeader(
-                                    title = g.title,
-                                    count = g.items.size,
-                                    note = g.note,
-                                    expanded = open,
-                                    onToggle = {
-                                        vm.updateSettings {
-                                            it.copy(collapsedGroups = if (open) it.collapsedGroups + g.id else it.collapsedGroups - g.id)
-                                        }
-                                    },
-                                    onPing = { vm.pingMany(g.items) },
-                                    onDelete = if (g.isSub) ({ vm.removeSubscription(g.id) }) else null,
-                                    modifier = Modifier.animateItem(),
-                                )
+                if (filtered.isEmpty()) {
+                    EmptyProfiles(
+                        title = "Совпадений нет",
+                        subtitle = "Попробуй изменить поисковый запрос или сбросить фильтры.",
+                        onAdd = null,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                } else {
+                    val subIds = subs.flatMap { it.profileIds }.toSet()
+                    val order: (List<Profile>) -> List<Profile> = { list ->
+                        list.sortedWith(
+                            compareByDescending<Profile> { it.id in settings.favoriteIds }
+                                .thenBy {
+                                    if (settings.sortByPing) (pings[it.id] as? PingResult.Ok)?.ms ?: Int.MAX_VALUE else 0
+                                }
+                        )
+                    }
+                    val groups = buildList {
+                        subs.forEach { sub ->
+                            val items = order(filtered.filter { it.id in sub.profileIds })
+                            if (items.isNotEmpty() || q.isEmpty()) {
+                                add(ProfileGroup(sub.id, sub.name, sub.announce, items, true))
                             }
                         }
-                        if (open || !showHeader) {
-                            items(g.items, key = { it.id }) { p ->
-                                ProfileRow(
-                                    profile = p,
-                                    selected = p.id == selected,
-                                    ping = pings[p.id],
-                                    onSelect = { vm.select(p.id) },
-                                    onPing = { vm.pingProfile(p) },
-                                    onDelete = { vm.remove(p.id) },
-                                    modifier = Modifier.animateItem(),
-                                )
+                        val own = filtered.filter { it.id !in subIds }
+                        if (own.isNotEmpty()) add(ProfileGroup("own", "Локальные профили", "", order(own), false))
+                    }.filter { it.items.isNotEmpty() || (it.isSub && q.isEmpty() && !onlyFav && protoFilter == ProtoFilter.All) }
+
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 96.dp),
+                    ) {
+                        groups.forEach { g ->
+                            val showHeader = g.isSub || groups.size > 1
+                            val open = g.id !in settings.collapsedGroups
+                            if (showHeader) {
+                                item(key = "h-${g.id}") {
+                                    GroupHeader(
+                                        title = g.title,
+                                        count = g.items.size,
+                                        note = g.note,
+                                        expanded = open,
+                                        onToggle = {
+                                            vm.updateSettings {
+                                                it.copy(collapsedGroups = if (open) it.collapsedGroups + g.id else it.collapsedGroups - g.id)
+                                            }
+                                        },
+                                        onPing = { vm.pingMany(g.items) },
+                                        onDelete = if (g.isSub) ({ vm.removeSubscription(g.id) }) else null,
+                                        modifier = Modifier.animateItem(),
+                                    )
+                                }
+                            }
+                            if (open || !showHeader) {
+                                items(g.items, key = { it.id }) { p ->
+                                    ProfileRow(
+                                        profile = p,
+                                        selected = p.id == selected,
+                                        favorite = p.id in settings.favoriteIds,
+                                        ping = pings[p.id],
+                                        onSelect = { vm.select(p.id) },
+                                        onToggleFavorite = { vm.toggleFavorite(p.id) },
+                                        onPing = { vm.pingProfile(p) },
+                                        onMore = { inspectProfile = p },
+                                        modifier = Modifier.animateItem(),
+                                    )
+                                }
                             }
                         }
                     }
@@ -236,28 +332,38 @@ fun ProfilesScreen(vm: MainViewModel) {
         ExtendedFloatingActionButton(
             onClick = {
                 vm.resetImport()
-                sheet = true
+                addSheet = true
             },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 20.dp),
-            containerColor = cs.primaryContainer,
-            contentColor = cs.onPrimaryContainer,
-            icon = { Icon(Icons.Filled.Add, null) },
-            text = { Text("Добавить") },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 18.dp),
+            containerColor = cs.primary,
+            contentColor = cs.onPrimary,
+            shape = MaterialTheme.shapes.medium,
+            icon = { Icon(HollowIcons.Plus, null, Modifier.size(20.dp)) },
+            text = { Text("Добавить узел") },
         )
     }
 
-    if (sheet) {
+    if (addSheet) {
         ModalBottomSheet(
-            onDismissRequest = { sheet = false },
-            containerColor = cs.surface.copy(alpha = 0.97f),
+            onDismissRequest = { addSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = cs.surfaceContainer,
         ) {
             AddProfileSheet(
                 vm = vm,
                 importState = importState,
                 onPickFile = { filePicker.launch(arrayOf("*/*")) },
-                close = { sheet = false },
+                close = { addSheet = false },
             )
         }
+    }
+
+    inspectProfile?.let { prof ->
+        ProfileActionsSheet(
+            profile = prof,
+            vm = vm,
+            onDismiss = { inspectProfile = null },
+        )
     }
 }
 
@@ -284,61 +390,81 @@ private fun GroupHeader(
     Row(
         modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
+            .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onToggle)
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-            if (expanded) "Свернуть" else "Развернуть",
+            if (expanded) HollowIcons.ChevronUp else HollowIcons.ChevronDown,
+            if (expanded) "Свернуть группу" else "Развернуть группу",
             tint = cs.primary,
+            modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (note.isBlank()) "Серверов: $count" else "Серверов: $count · $note",
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.onSurface.copy(alpha = 0.55f),
+                if (note.isBlank()) "Узлов: $count" else "Узлов: $count · $note",
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         IconButton(onClick = onPing) {
-            Icon(Icons.Filled.Speed, "Проверить пинг группы", tint = cs.primary)
+            Icon(HollowIcons.Pulse, "Проверить пинг группы", tint = cs.primary, modifier = Modifier.size(18.dp))
         }
         if (onDelete != null) {
             IconButton(onClick = onDelete) {
-                Icon(Icons.Filled.Delete, "Удалить подписку", tint = cs.error.copy(alpha = 0.85f))
+                Icon(HollowIcons.Trash, "Удалить подписку", tint = cs.error, modifier = Modifier.size(18.dp))
             }
         }
     }
 }
 
 @Composable
-private fun EmptyProfiles(modifier: Modifier = Modifier) {
+private fun EmptyProfiles(
+    title: String,
+    subtitle: String,
+    onAdd: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     val cs = MaterialTheme.colorScheme
+    val tokens = LocalHollowTokens.current
     Column(
-        modifier.padding(bottom = 64.dp),
+        modifier.padding(bottom = 72.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
-            Modifier.size(104.dp).clip(CircleShape).background(cs.primary.copy(alpha = 0.12f)),
+            Modifier
+                .size(72.dp)
+                .clip(MaterialTheme.shapes.large)
+                .background(cs.surfaceContainer)
+                .border(BorderStroke(1.dp, tokens.hairline), MaterialTheme.shapes.large),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.Layers, null, Modifier.size(46.dp), tint = cs.primary)
+            Icon(HollowIcons.Nodes, null, Modifier.size(32.dp), tint = cs.primary)
         }
-        Spacer(Modifier.height(20.dp))
-        Text("Пока пусто", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
+        Spacer(Modifier.height(16.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
         Spacer(Modifier.height(6.dp))
         Text(
-            "Добавь профиль из ссылки, подписки\nили файла с конфигом",
-            style = MaterialTheme.typography.bodyMedium,
-            color = cs.onSurface.copy(alpha = 0.55f),
+            subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
             textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 24.dp),
         )
+        if (onAdd != null) {
+            Spacer(Modifier.height(18.dp))
+            Button(onClick = onAdd, shape = MaterialTheme.shapes.medium) {
+                Icon(HollowIcons.Plus, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Импортировать профиль")
+            }
+        }
     }
 }
 
@@ -346,64 +472,184 @@ private fun EmptyProfiles(modifier: Modifier = Modifier) {
 private fun ProfileRow(
     profile: Profile,
     selected: Boolean,
+    favorite: Boolean,
     ping: PingResult?,
     onSelect: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onPing: () -> Unit,
-    onDelete: () -> Unit,
+    onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
-    val shape = MaterialTheme.shapes.large
-    val tint = protocolColor(profile)
+    val tokens = LocalHollowTokens.current
     val container by animateColorAsState(
-        if (selected) cs.secondaryContainer else cs.surfaceContainer,
+        if (selected) cs.primaryContainer else cs.surfaceContainer,
         label = "rowBg",
     )
-    val onContainer = if (selected) cs.onSecondaryContainer else cs.onSurface
+    val border by animateColorAsState(
+        if (selected) cs.primary.copy(alpha = 0.6f) else tokens.hairline,
+        label = "rowBorder",
+    )
+    val fg = if (selected) cs.onPrimaryContainer else cs.onSurface
+    val subFg = if (selected) cs.onPrimaryContainer.copy(alpha = 0.78f) else cs.onSurfaceVariant
 
     Row(
         modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(container)
+            .panel(shape = MaterialTheme.shapes.medium, container = container, borderColor = border)
             .clickable(onClick = onSelect)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(44.dp).clip(CircleShape).background(tint.copy(alpha = 0.18f)),
+            Modifier
+                .size(40.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(if (selected) cs.primary else cs.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(protocolIcon(profile), null, Modifier.size(22.dp), tint = tint)
+            Icon(
+                protocolIcon(profile),
+                null,
+                Modifier.size(20.dp),
+                tint = if (selected) cs.onPrimary else cs.primary,
+            )
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 profile.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = onContainer,
+                style = MaterialTheme.typography.titleSmall,
+                color = fg,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "${profile.protocolLabel} · ${profileDetail(profile)}",
+                "${profile.protocolLabel} · ${profileEndpoint(profile)}",
                 style = MaterialTheme.typography.bodySmall,
-                color = onContainer.copy(alpha = 0.7f),
+                color = subFg,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(6.dp))
         PingChip(ping, onClick = onPing)
-        if (selected) {
+        IconButton(onClick = onToggleFavorite) {
             Icon(
-                Icons.Filled.CheckCircle, "Выбран", tint = cs.primary,
-                modifier = Modifier.padding(start = 6.dp).size(22.dp),
+                if (favorite) HollowIcons.StarFilled else HollowIcons.StarOutline,
+                if (favorite) "Убрать из избранного" else "В избранное",
+                Modifier.size(18.dp),
+                tint = if (favorite) cs.primary else subFg,
             )
         }
-        IconButton(onClick = onDelete) {
-            Icon(Icons.Filled.Delete, "Удалить", tint = cs.error.copy(alpha = 0.85f))
+        IconButton(onClick = onMore) {
+            Icon(HollowIcons.More, "Действия с сервером", Modifier.size(18.dp), tint = subFg)
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProfileActionsSheet(
+    profile: Profile,
+    vm: MainViewModel,
+    onDismiss: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val tokens = LocalHollowTokens.current
+    val clipboard = LocalClipboardManager.current
+    var renaming by remember { mutableStateOf(false) }
+    var nameDraft by remember(profile.id) { mutableStateOf(profile.name) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = cs.surfaceContainer,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(profile.name, style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
+            Text(
+                "${profile.protocolLabel} · ${profileEndpoint(profile)}",
+                style = MaterialTheme.typography.bodySmall.merge(TelemetryMono),
+                color = cs.onSurfaceVariant,
+            )
+
+            if (renaming) {
+                OutlinedTextField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it },
+                    label = { Text("Новое название") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = { renaming = false },
+                        modifier = Modifier.weight(1f),
+                        shape = MaterialTheme.shapes.medium,
+                    ) { Text("Отмена") }
+                    Button(
+                        onClick = {
+                            vm.renameProfile(profile.id, nameDraft)
+                            onDismiss()
+                        },
+                        enabled = nameDraft.isNotBlank(),
+                        modifier = Modifier.weight(1f),
+                        shape = MaterialTheme.shapes.medium,
+                    ) { Text("Сохранить") }
+                }
+            } else {
+                Spacer(Modifier.height(2.dp))
+                SheetActionRow(HollowIcons.Copy, "Скопировать ссылку или конфиг") {
+                    clipboard.setText(AnnotatedString(vm.exportProfile(profile)))
+                    vm.showNotice("Конфигурация скопирована")
+                    onDismiss()
+                }
+                SheetActionRow(HollowIcons.Edit, "Переименовать профиль") {
+                    renaming = true
+                }
+                SheetActionRow(HollowIcons.Plus, "Дублировать профиль") {
+                    vm.duplicateProfile(profile.id)
+                    onDismiss()
+                }
+                SheetActionRow(HollowIcons.Trash, "Удалить профиль", destructive = true) {
+                    vm.remove(profile.id)
+                    vm.showNotice("Профиль удалён")
+                    onDismiss()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    destructive: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val tokens = LocalHollowTokens.current
+    val tint = if (destructive) tokens.signalBad else cs.onSurface
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .panel(shape = MaterialTheme.shapes.medium, container = cs.surfaceContainerLow)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = if (destructive) tokens.signalBad else cs.primary)
+        Spacer(Modifier.width(12.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = tint)
     }
 }
 
@@ -418,24 +664,30 @@ private fun AddProfileSheet(
     Column(
         Modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
             .heightIn(max = 620.dp)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp)
-            .padding(bottom = 32.dp),
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
     ) {
-        Text(
-            "Новый профиль",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(12.dp))
-        TabRow(
-            selectedTabIndex = tab,
-            containerColor = Color.Transparent,
-        ) {
-            Tab(tab == 0, { tab = 0 }, text = { Text("Ссылка") })
-            Tab(tab == 1, { tab = 1 }, text = { Text("Файл") })
-            Tab(tab == 2, { tab = 2 }, text = { Text("SOCKS5") })
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Новый профиль",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = close) { Text("Закрыть") }
+        }
+        Spacer(Modifier.height(10.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf("Ссылка", "Файл", "SOCKS5").forEachIndexed { idx, label ->
+                SegmentedButton(
+                    selected = tab == idx,
+                    onClick = { tab = idx },
+                    shape = SegmentedButtonDefaults.itemShape(idx, 3),
+                ) { Text(label) }
+            }
         }
         Spacer(Modifier.height(16.dp))
         when (tab) {
@@ -455,15 +707,15 @@ private fun PasteTab(vm: MainViewModel, importState: ImportState) {
     val loading = importState is ImportState.Loading
 
     Text(
-        if (isUrl) "Ссылка на подписку" else "Ссылка, подписка или конфиг",
+        if (isUrl) "URL подписки" else "Ссылка, подписка или конфиг",
         style = MaterialTheme.typography.titleSmall,
         color = cs.onSurface,
     )
-    Spacer(Modifier.height(6.dp))
+    Spacer(Modifier.height(4.dp))
     Text(
-        "vless://, vmess://, socks5://, base64-подписка, JSON Xray, AmneziaWG или https:// на подписку",
+        "Поддерживаются vless://, vmess://, trojan://, ss://, socks5://, vpn://, Xray JSON, AmneziaWG и https:// подписки.",
         style = MaterialTheme.typography.bodySmall,
-        color = cs.onSurface.copy(alpha = 0.55f),
+        color = cs.onSurfaceVariant,
     )
     Spacer(Modifier.height(10.dp))
     OutlinedTextField(
@@ -471,9 +723,9 @@ private fun PasteTab(vm: MainViewModel, importState: ImportState) {
         onValueChange = { text = it },
         modifier = Modifier.fillMaxWidth(),
         minLines = 4,
-        maxLines = 9,
-        placeholder = { Text("Вставь сюда ссылку или конфиг") },
-        shape = RoundedCornerShape(18.dp),
+        maxLines = 8,
+        placeholder = { Text("Вставь ссылку или текст конфигурации") },
+        shape = MaterialTheme.shapes.medium,
     )
     ImportStatus(importState)
     Spacer(Modifier.height(12.dp))
@@ -481,22 +733,22 @@ private fun PasteTab(vm: MainViewModel, importState: ImportState) {
         OutlinedButton(
             onClick = { clipboard.getText()?.text?.let { text = it } },
             modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(14.dp),
+            shape = MaterialTheme.shapes.medium,
         ) {
-            Icon(Icons.Filled.Link, null, Modifier.size(18.dp))
+            Icon(HollowIcons.LinkClip, null, Modifier.size(17.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Вставить")
+            Text("Из буфера")
         }
         Button(
             onClick = { vm.importText(text) },
             modifier = Modifier.weight(1f),
             enabled = text.isNotBlank() && !loading,
-            shape = RoundedCornerShape(14.dp),
+            shape = MaterialTheme.shapes.medium,
         ) {
             if (loading) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.onPrimary)
             } else {
-                Text(if (isUrl) "Загрузить" else "Добавить")
+                Text(if (isUrl) "Загрузить" else "Импортировать")
             }
         }
     }
@@ -505,46 +757,33 @@ private fun PasteTab(vm: MainViewModel, importState: ImportState) {
 @Composable
 private fun FileTab(importState: ImportState, onPickFile: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val tokens = LocalHollowTokens.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(170.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(cs.primary.copy(alpha = 0.08f))
-                .border(1.5.dp, cs.primary.copy(alpha = 0.25f), RoundedCornerShape(22.dp))
+                .height(156.dp)
+                .panel(shape = MaterialTheme.shapes.large, container = cs.surfaceContainerLow, borderColor = tokens.hairlineStrong)
                 .clickable(onClick = onPickFile),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    Modifier.size(60.dp).clip(CircleShape).background(cs.primary.copy(alpha = 0.15f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.UploadFile, null, Modifier.size(30.dp), tint = cs.primary)
-                }
-                Spacer(Modifier.height(12.dp))
-                Text("Выбрать файл", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                Icon(HollowIcons.FileImport, null, Modifier.size(32.dp), tint = cs.primary)
+                Spacer(Modifier.height(10.dp))
+                Text("Выбрать файл с устройства", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                 Text(
-                    "Конфиг, ссылки или подписка",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurface.copy(alpha = 0.55f),
+                    ".conf, .json, .txt, .vpn",
+                    style = MaterialTheme.typography.bodySmall.merge(TelemetryMono),
+                    color = cs.onSurfaceVariant,
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "Поддерживаются .conf, .json, .txt и любые текстовые файлы с vless/vmess/socks ссылками",
-            style = MaterialTheme.typography.bodySmall,
-            color = cs.onSurface.copy(alpha = 0.55f),
-            textAlign = TextAlign.Center,
-        )
         ImportStatus(importState)
         Spacer(Modifier.height(14.dp))
-        Button(onClick = onPickFile, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-            Icon(Icons.Filled.UploadFile, null, Modifier.size(18.dp))
+        Button(onClick = onPickFile, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+            Icon(HollowIcons.FileImport, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Открыть файл")
+            Text("Открыть проводник")
         }
     }
 }
@@ -552,34 +791,27 @@ private fun FileTab(importState: ImportState, onPickFile: () -> Unit) {
 @Composable
 private fun ImportStatus(state: ImportState) {
     val cs = MaterialTheme.colorScheme
+    val tokens = LocalHollowTokens.current
     val visible = state is ImportState.Loading || state is ImportState.Done || state is ImportState.Failed
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn() + scaleIn(initialScale = 0.96f),
-        exit = fadeOut() + scaleOut(targetScale = 0.96f),
-    ) {
-        val bg = when (state) {
-            is ImportState.Done -> Color(0xFF4ADE80).copy(alpha = 0.12f)
-            is ImportState.Failed -> cs.error.copy(alpha = 0.12f)
-            else -> cs.primary.copy(alpha = 0.12f)
+    AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
+        val (bg, fg) = when (state) {
+            is ImportState.Done -> tokens.signalOkContainer to tokens.onSignalOkContainer
+            is ImportState.Failed -> tokens.signalBadContainer to tokens.onSignalBadContainer
+            else -> cs.surfaceContainerHigh to cs.onSurface
         }
         Row(
             Modifier
                 .padding(top = 10.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(MaterialTheme.shapes.medium)
                 .background(bg)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             when (state) {
-                is ImportState.Loading -> CircularProgressIndicator(
-                    Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = cs.primary,
-                )
-                is ImportState.Done -> Icon(Icons.Filled.CheckCircle, null, Modifier.size(20.dp), tint = Color(0xFF4ADE80))
-                is ImportState.Failed -> Icon(Icons.Filled.ErrorOutline, null, Modifier.size(20.dp), tint = cs.error)
+                is ImportState.Loading -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.primary)
+                is ImportState.Done -> Icon(HollowIcons.Check, null, Modifier.size(18.dp), tint = fg)
+                is ImportState.Failed -> Icon(HollowIcons.Alert, null, Modifier.size(18.dp), tint = fg)
                 else -> Unit
             }
             Spacer(Modifier.width(10.dp))
@@ -592,7 +824,7 @@ private fun ImportStatus(state: ImportState) {
                     else -> ""
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = if (state is ImportState.Failed) cs.error else cs.onSurface,
+                color = fg,
             )
         }
     }
@@ -608,26 +840,26 @@ private fun SocksTab(vm: MainViewModel, close: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(
             name, { name = it }, Modifier.fillMaxWidth(),
-            label = { Text("Название") }, singleLine = true, shape = RoundedCornerShape(16.dp),
+            label = { Text("Название") }, singleLine = true, shape = MaterialTheme.shapes.medium,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 host, { host = it }, Modifier.weight(2f),
-                label = { Text("Хост") }, singleLine = true, shape = RoundedCornerShape(16.dp),
+                label = { Text("Хост") }, singleLine = true, shape = MaterialTheme.shapes.medium,
             )
             OutlinedTextField(
                 port, { port = it.filter(Char::isDigit) }, Modifier.weight(1f),
-                label = { Text("Порт") }, singleLine = true, shape = RoundedCornerShape(16.dp),
+                label = { Text("Порт") }, singleLine = true, shape = MaterialTheme.shapes.medium,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
         }
         OutlinedTextField(
             user, { user = it }, Modifier.fillMaxWidth(),
-            label = { Text("Логин (необязательно)") }, singleLine = true, shape = RoundedCornerShape(16.dp),
+            label = { Text("Логин (необязательно)") }, singleLine = true, shape = MaterialTheme.shapes.medium,
         )
         OutlinedTextField(
             pass, { pass = it }, Modifier.fillMaxWidth(),
-            label = { Text("Пароль") }, singleLine = true, shape = RoundedCornerShape(16.dp),
+            label = { Text("Пароль") }, singleLine = true, shape = MaterialTheme.shapes.medium,
             visualTransformation = PasswordVisualTransformation(),
         )
         Button(
@@ -637,31 +869,7 @@ private fun SocksTab(vm: MainViewModel, close: () -> Unit) {
             },
             Modifier.fillMaxWidth().padding(top = 4.dp),
             enabled = host.isNotBlank(),
-            shape = RoundedCornerShape(14.dp),
-        ) { Text("Добавить") }
+            shape = MaterialTheme.shapes.medium,
+        ) { Text("Сохранить SOCKS5") }
     }
-}
-
-private fun protocolColor(p: Profile): Color = when (p) {
-    is VlessProfile -> Color(0xFF7FB0FF)
-    is VmessProfile -> Color(0xFFB28CFF)
-    is Socks5Profile -> Color(0xFF5BE7A9)
-    is XrayProfile -> Color(0xFFFBBF24)
-    is AwgProfile -> Color(0xFF4ADE80)
-}
-
-private fun protocolIcon(p: Profile): ImageVector = when (p) {
-    is VlessProfile -> Icons.Filled.Shield
-    is VmessProfile -> Icons.Filled.Bolt
-    is Socks5Profile -> Icons.Filled.Language
-    is XrayProfile -> Icons.Filled.Code
-    is AwgProfile -> Icons.Filled.VpnKey
-}
-
-private fun profileDetail(p: Profile): String = when (p) {
-    is VlessProfile -> "${p.host}:${p.port}"
-    is VmessProfile -> "${p.host}:${p.port}"
-    is Socks5Profile -> "${p.host}:${p.port}"
-    is XrayProfile -> p.endpoint.ifBlank { "JSON" }
-    is AwgProfile -> "AmneziaWG"
 }

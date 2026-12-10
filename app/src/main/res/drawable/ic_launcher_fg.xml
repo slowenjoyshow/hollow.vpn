@@ -1,11 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Адаптивная иконка: холст 108dp, лаунчер показывает центральные ~72dp (круг, «квадрат со скруглением» и т.д.)
-     и может сдвигать слой при параллаксе. Арт полностью непрозрачный, поэтому он обязан перекрывать всю видимую
-     зону с запасом. Отступ 10% даёт арт 86dp > 72dp: края не видны ни в одной маске, а композиция «hw» целиком в кадре.
-     Прежние 20% давали арт 65dp < 72dp, и вокруг него просвечивала тёмная подложка. -->
-<inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:drawable="@drawable/ic_launcher_art"
-    android:insetLeft="10%"
-    android:insetTop="10%"
-    android:insetRight="10%"
-    android:insetBottom="10%" />
+<!-- Адаптивная иконка hollow.vpn: Полый портал (разомкнутое кольцо-туннель + малиновое ядро).
+     Вписана в безопасную зону 66dp из 108dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Тонкое внешнее калибровочное кольцо -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#26F2F2F5"
+        android:strokeWidth="1.5"
+        android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z" />
+    <!-- Основное разомкнутое кольцо портала (разрыв в верхней правой зоне для ощущения туннеля) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFF2F2F5"
+        android:strokeWidth="6.5"
+        android:strokeLineCap="round"
+        android:pathData="M67.5,33.5 A24,24 0 1,1 40.5,33.5" />
+    <!-- Внутренний дуговой маркер -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#55F2F2F5"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M44,44 A14,14 0 1,0 64,44" />
+    <!-- Фирменное малиновое ядро Hollow -->
+    <path
+        android:fillColor="#FFF23D57"
+        android:pathData="M54,46.5 A7.5,7.5 0 1,1 53.99,46.5 Z" />
+</vector>
