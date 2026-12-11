@@ -1,33 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Адаптивная иконка hollow.vpn: Полый портал (разомкнутое кольцо-туннель + малиновое ядро).
-     Вписана в безопасную зону 66dp из 108dp. -->
+<!-- Адаптивная иконка hollow.vpn: архитектурная «Hollow Prism».
+     Две разомкнутые грани с диагональным полым каналом и малиновым ядром (безопасная зона 66dp из 108dp). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Тонкое внешнее калибровочное кольцо -->
+    <!-- Тонкие оптические засечки прибора по осям -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#26F2F2F5"
-        android:strokeWidth="1.5"
-        android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z" />
-    <!-- Основное разомкнутое кольцо портала (разрыв в верхней правой зоне для ощущения туннеля) -->
+        android:strokeColor="#3DF4F4F7"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="square"
+        android:pathData="M54,19 L54,23 M54,85 L54,89 M19,54 L23,54 M85,54 L89,54" />
+    <!-- Верхняя-левая грань призмы -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFF2F2F5"
-        android:strokeWidth="6.5"
-        android:strokeLineCap="round"
-        android:pathData="M67.5,33.5 A24,24 0 1,1 40.5,33.5" />
-    <!-- Внутренний дуговой маркер -->
+        android:fillColor="#FFF4F4F7"
+        android:pathData="M54,26 L75,47 L66.5,47 L54,34.5 L34.5,54 L47,66.5 L47,75 L26,54 Z" />
+    <!-- Нижняя-правая грань призмы (диагональный полый разрыв между гранями) -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#55F2F2F5"
-        android:strokeWidth="2.4"
-        android:strokeLineCap="round"
-        android:pathData="M44,44 A14,14 0 1,0 64,44" />
-    <!-- Фирменное малиновое ядро Hollow -->
+        android:fillColor="#FFF4F4F7"
+        android:pathData="M54,82 L33,61 L41.5,61 L54,73.5 L73.5,54 L61,41.5 L61,33 L82,54 Z" />
+    <!-- Внутреннее малиновое ядро призмы -->
     <path
         android:fillColor="#FFF23D57"
-        android:pathData="M54,46.5 A7.5,7.5 0 1,1 53.99,46.5 Z" />
+        android:pathData="M54,43 L65,54 L54,65 L43,54 Z" />
 </vector>

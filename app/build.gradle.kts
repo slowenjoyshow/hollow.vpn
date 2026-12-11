@@ -6,15 +6,15 @@ plugins {
 }
 
 android {
-    namespace = "app.glassvpn"
+    namespace = "hollow.rukiawaabw"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "app.glassvpn"
+        applicationId = "hollow.rukiawaabw"
         minSdk = 29
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.7.0"
+        versionCode = 13
+        versionName = "0.8.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
@@ -57,6 +57,10 @@ dependencies {
     // Применяет baseline-профили Compose при установке вне Play: без него первый запуск идёт на интерпретаторе
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
+
+    // QR-сканер (камера) и генератор QR-кодов без зависимостей от Google Play Services
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     // ---- Нативные ядра ----
     // tun2socks: app/libs/hev-socks5-tunnel.aar (скачивается scripts/fetch-natives.sh)
