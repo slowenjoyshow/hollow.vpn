@@ -32,7 +32,7 @@ object TunBridge {
                 appendLine("  password: ${yq(pass)}")
             }
             appendLine("misc:")
-            appendLine("  log-level: warn")
+            appendLine("  log-level: error")
         }
         val cfg = ctx.context.filesDir.resolve("tun2socks.yml").apply { writeText(yaml) }
         val ok = try {

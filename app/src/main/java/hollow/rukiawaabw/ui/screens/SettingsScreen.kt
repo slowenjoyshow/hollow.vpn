@@ -273,7 +273,7 @@ fun SettingsScreen(vm: MainViewModel) {
             Spacer(Modifier.height(10.dp))
             SwitchRow(
                 "Уведомление о статусе VPN",
-                "Показывать трафик, таймер и кнопку отключения в шторке",
+                "Показывать сервер, таймер и кнопку отключения в шторке без фоновых обновлений",
                 settings.statusNotification,
             ) { on ->
                 vm.updateSettings { it.copy(notifPrompted = true, statusNotification = on) }

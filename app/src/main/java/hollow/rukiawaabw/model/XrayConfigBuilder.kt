@@ -55,7 +55,7 @@ object XrayConfigBuilder {
     }
 
     fun build(p: Profile, s: AppSettings = AppSettings()): String = JSONObject().apply {
-        put("log", JSONObject().put("loglevel", "warning"))
+        put("log", JSONObject().put("loglevel", "error"))
         put("dns", JSONObject()
             .put("servers", JSONArray().put(s.remoteDns.ifBlank { "1.1.1.1" }))
             .put("queryStrategy", if (s.ipv6) "UseIP" else "UseIPv4"))
@@ -64,7 +64,7 @@ object XrayConfigBuilder {
             put("rules", buildRoutingRules(s))
         })
         put("policy", JSONObject().put("levels", JSONObject().put("0", JSONObject()
-            .put("handshake", 4).put("connIdle", 300).put("uplinkOnly", 1).put("downlinkOnly", 1))))
+            .put("handshake", 4).put("connIdle", 180).put("uplinkOnly", 1).put("downlinkOnly", 1))))
         put("inbounds", buildInbounds(s))
         put("outbounds", JSONArray()
             .put(
@@ -176,7 +176,7 @@ object XrayConfigBuilder {
 
     /** Готовый конфиг из одного outbound (для trojan/ss ссылок): inbound добавит withLocalInbound. */
     fun wrapOutbound(outbound: JSONObject): String = JSONObject().apply {
-        put("log", JSONObject().put("loglevel", "warning"))
+        put("log", JSONObject().put("loglevel", "error"))
         put("outbounds", JSONArray()
             .put(outbound)
             .put(JSONObject().put("tag", "direct").put("protocol", "freedom"))

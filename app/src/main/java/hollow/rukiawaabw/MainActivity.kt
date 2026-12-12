@@ -96,6 +96,16 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CONNECT = "hollow.rukiawaabw.CONNECT"
     }
 
+    override fun onStart() {
+        super.onStart()
+        VpnStatus.uiVisible.value = true
+    }
+
+    override fun onStop() {
+        VpnStatus.uiVisible.value = false
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -251,7 +261,7 @@ class MainActivity : ComponentActivity() {
                                 onDismissRequest = { askStatusNotif = false },
                                 title = { Text("Уведомление о статусе VPN") },
                                 text = {
-                                    Text("Показывать постоянное уведомление в шторке со скоростью, таймером и кнопкой отключения? Настройку можно изменить позже.")
+                                    Text("Показывать постоянное уведомление в шторке с активным сервером, таймером и кнопкой отключения? Без фоновых перерисовок. Настройку можно изменить позже.")
                                 },
                                 confirmButton = {
                                     TextButton(

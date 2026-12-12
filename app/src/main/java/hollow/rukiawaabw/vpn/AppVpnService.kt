@@ -10,6 +10,7 @@ import android.graphics.drawable.Icon
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import hollow.rukiawaabw.MainActivity
 import hollow.rukiawaabw.model.AppSettings
 import hollow.rukiawaabw.model.PingResult
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -60,6 +62,8 @@ object VpnStatus {
     val activeProfileName = MutableStateFlow<String?>(null)
     val activeProtocol = MutableStateFlow<String?>(null)
     val tunnelPingMs = MutableStateFlow<Int?>(null)
+    /** true, пока открыт экран приложения (управляет опросом трафика в UI без фоновых вейклоков). */
+    val uiVisible = MutableStateFlow(false)
     val logs = MutableStateFlow<List<LogEntry>>(emptyList())
 
     private var seq = 0L
@@ -133,44 +137,65 @@ class AppVpnService : VpnService() {
                     LogLevel.Ok,
                     "Туннель активен (DNS ${settings.remoteDns}, MTU ${settings.tunMtu}, IPv6 ${if (settings.ipv6) "вкл" else "выкл"})",
                 )
-                if (showStatusNotif) {
-                    notificationManager.notify(NOTIF_ID, notification(VpnState.Connected, true))
-                } else {
-                    notificationManager.notify(NOTIF_ID, notification(VpnState.Connected, false))
-                }
+                // Уведомление обновляется ОДИН раз при переходе в Connected (таймер тикает нативно через chronometer).
+                notificationManager.notify(NOTIF_ID, notification(VpnState.Connected, showStatusNotif))
 
                 val isXray = profile is VlessProfile || profile is VmessProfile || profile is XrayProfile
-                var ticks = 0
+                val powerManager = getSystemService(PowerManager::class.java)
                 var consecutiveFails = 0
-                while (isActive) {
-                    e.traffic()?.let {
-                        VpnStatus.traffic.value = it
-                        if (showStatusNotif) {
-                            notificationManager.notify(NOTIF_ID, notification(VpnState.Connected, true))
-                        }
+                var lastFailoverCheckMs = 0L
+
+                // Один начальный замер пинга для виджета/UI сразу после подключения (если экран включён).
+                if (isXray && (VpnStatus.uiVisible.value || powerManager?.isInteractive == true)) {
+                    delay(1500)
+                    val initPing = Pinger.throughProxy()
+                    if (initPing is PingResult.Ok) {
+                        VpnStatus.tunnelPingMs.value = initPing.ms
+                        HollowWidgetProvider.refreshAll(applicationContext)
                     }
-                    // Периодическая проверка живого туннеля и Auto-Failover (для Xray)
-                    if (isXray && (ticks == 2 || (ticks > 2 && ticks % 20 == 0))) {
-                        val res = Pinger.throughProxy()
-                        if (res is PingResult.Ok) {
-                            consecutiveFails = 0
-                            VpnStatus.tunnelPingMs.value = res.ms
-                            HollowWidgetProvider.refreshAll(applicationContext)
-                        } else {
-                            consecutiveFails++
-                            if (settings.autoFailover && consecutiveFails >= 2) {
-                                VpnStatus.log(LogLevel.Warn, "Auto-Failover: узел не отвечает, ищем замену")
-                                val switched = tryFailover(store, settings, profile.id)
-                                if (switched) {
-                                    reconnect()
-                                    return@launch
-                                }
+                    lastFailoverCheckMs = System.currentTimeMillis()
+                }
+
+                // Энергосберегающий цикл:
+                // 1) Уведомление НЕ дёргается никогда в цикле (0 NotificationManagerService wakelocks).
+                // 2) Опрос e.traffic() работает ТОЛЬКО пока открыт UI приложения (uiVisible == true).
+                // 3) В фоне при выключенном autoFailover корутина полностью спит на StateFlow (0% CPU).
+                // 4) Auto-Failover проверяет туннель раз в 60 с и ставится на паузу при выключенном экране.
+                while (isActive) {
+                    if (VpnStatus.uiVisible.value) {
+                        e.traffic()?.let { VpnStatus.traffic.value = it }
+                        delay(1000)
+                    } else if (isXray && settings.autoFailover) {
+                        withTimeoutOrNull(60_000L) { VpnStatus.uiVisible.first { it } }
+                        if (!isActive || VpnStatus.uiVisible.value) continue
+                    } else {
+                        // Полный сон до открытия UI или остановки сервиса: ноль пробуждений CPU.
+                        VpnStatus.uiVisible.first { it }
+                        continue
+                    }
+
+                    if (isXray && settings.autoFailover && powerManager?.isInteractive == true) {
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - lastFailoverCheckMs >= 60_000L) {
+                            lastFailoverCheckMs = nowMs
+                            val res = Pinger.throughProxy()
+                            if (res is PingResult.Ok) {
                                 consecutiveFails = 0
+                                VpnStatus.tunnelPingMs.value = res.ms
+                            } else {
+                                consecutiveFails++
+                                if (consecutiveFails >= 2) {
+                                    VpnStatus.log(LogLevel.Warn, "Auto-Failover: узел не отвечает, ищем замену")
+                                    val switched = tryFailover(store, settings, profile.id)
+                                    if (switched) {
+                                        reconnect()
+                                        return@launch
+                                    }
+                                    consecutiveFails = 0
+                                }
                             }
                         }
                     }
-                    ticks++
-                    delay(1000)
                 }
             } catch (c: CancellationException) {
                 throw c
@@ -220,7 +245,9 @@ class AppVpnService : VpnService() {
         val started = VpnStatus.connectedAt.value
         val name = VpnStatus.activeProfileName.value
         val proto = VpnStatus.activeProtocol.value
-        val (rx, tx) = VpnStatus.traffic.value
+        // Финальное чтение трафика перед остановкой, чтобы история сессий была точной даже без опроса в фоне.
+        val finalTraffic = runCatching { engine?.traffic() }.getOrNull() ?: VpnStatus.traffic.value
+        val (rx, tx) = finalTraffic
         if (started != null && name != null) {
             val dur = ((System.currentTimeMillis() - started) / 1000L).coerceAtLeast(1L)
             runCatching {
@@ -301,14 +328,14 @@ class AppVpnService : VpnService() {
                 .setOngoing(true)
                 .build()
         }
-        val (down, up) = VpnStatus.traffic.value
         val title = VpnStatus.activeProfileName.value?.let { "hollow.vpn · $it" } ?: "hollow.vpn"
+        val proto = VpnStatus.activeProtocol.value
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(hollow.rukiawaabw.R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(
                 when (state) {
-                    VpnState.Connected -> "↓ ${fmt(down)}    ↑ ${fmt(up)}"
+                    VpnState.Connected -> if (!proto.isNullOrBlank()) "Туннель активен · $proto" else "Туннель активен"
                     VpnState.Connecting -> "Подключение…"
                     else -> ""
                 }
@@ -343,13 +370,6 @@ class AppVpnService : VpnService() {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         }
         return builder.build()
-    }
-
-    private fun fmt(b: Long): String = when {
-        b < 1024 -> "$b B"
-        b < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", b / 1024.0)
-        b < 1024L * 1024 * 1024 -> String.format(Locale.US, "%.1f MB", b / 1048576.0)
-        else -> String.format(Locale.US, "%.2f GB", b / 1073741824.0)
     }
 
     companion object {

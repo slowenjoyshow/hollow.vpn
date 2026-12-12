@@ -108,6 +108,7 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
     val error by VpnStatus.error.collectAsState()
     val since by VpnStatus.connectedAt.collectAsState()
     val traffic by VpnStatus.traffic.collectAsState()
+    val uiVisible by VpnStatus.uiVisible.collectAsState()
     val profile by vm.selected.collectAsState()
     val pings by vm.pings.collectAsState()
     val settings by vm.settings.collectAsState()
@@ -121,8 +122,8 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
     var showDiag by remember { mutableStateOf(false) }
 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(since) {
-        while (since != null) {
+    LaunchedEffect(since, uiVisible) {
+        while (since != null && uiVisible) {
             now = System.currentTimeMillis()
             delay(1000)
         }
@@ -141,7 +142,9 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
             vm.resetExitIp()
             vm.resetSpeedTest()
         }
-        if (state == VpnState.Connected) {
+    }
+    LaunchedEffect(state, uiVisible) {
+        if (state == VpnState.Connected && uiVisible) {
             var last = VpnStatus.traffic.value
             while (true) {
                 delay(1000)
@@ -160,15 +163,20 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
     }
 
     var tunnelPing by remember { mutableStateOf<PingResult?>(null) }
-    LaunchedEffect(state, profile?.id) {
-        tunnelPing = null
+    LaunchedEffect(state, profile?.id, uiVisible) {
+        if (state != VpnState.Connected) {
+            tunnelPing = null
+            return@LaunchedEffect
+        }
         val p = profile
-        if (state == VpnState.Connected && (p is VlessProfile || p is VmessProfile || p is XrayProfile)) {
+        if (uiVisible && (p is VlessProfile || p is VmessProfile || p is XrayProfile)) {
             delay(1200)
             while (true) {
                 tunnelPing = PingResult.Testing
-                tunnelPing = Pinger.throughProxy()
-                delay(15_000)
+                val res = Pinger.throughProxy()
+                tunnelPing = res
+                if (res is PingResult.Ok) VpnStatus.tunnelPingMs.value = res.ms
+                delay(30_000)
             }
         }
     }
