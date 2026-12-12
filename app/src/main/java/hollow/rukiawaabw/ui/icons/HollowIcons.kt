@@ -70,18 +70,18 @@ object HollowIcons {
         }
     }
 
-    /** Вкладка «Серверы»: три слота/узла стойки. */
+    /** Вкладка «Серверы»: два юнита серверной стойки с индикаторами (не путается со слайдерами настроек). */
     val Nodes: ImageVector by lazy {
         icon("Nodes") {
             strokePath {
-                moveTo(4f, 6.5f); lineTo(20f, 6.5f)
-                moveTo(4f, 12f); lineTo(20f, 12f)
-                moveTo(4f, 17.5f); lineTo(20f, 17.5f)
+                moveTo(4f, 4.5f); lineTo(20f, 4.5f); lineTo(20f, 10.5f); lineTo(4f, 10.5f); close()
+                moveTo(4f, 13.5f); lineTo(20f, 13.5f); lineTo(20f, 19.5f); lineTo(4f, 19.5f); close()
+                moveTo(12f, 7.5f); lineTo(16.8f, 7.5f)
+                moveTo(12f, 16.5f); lineTo(16.8f, 16.5f)
             }
             fillPath {
-                circle(7.5f, 6.5f, 1.5f)
-                circle(16.5f, 12f, 1.5f)
-                circle(10.5f, 17.5f, 1.5f)
+                circle(7.6f, 7.5f, 1.25f)
+                circle(7.6f, 16.5f, 1.25f)
             }
         }
     }

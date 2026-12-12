@@ -334,40 +334,39 @@ private fun InstrumentBottomBar(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items.forEachIndexed { idx, (label, icon) ->
                 val isSelected = idx == selected
                 val fg by animateColorAsState(
-                    if (isSelected) cs.primary else cs.onSurfaceVariant,
+                    if (isSelected) cs.onSurface else cs.onSurfaceVariant,
                     tween(180),
                     label = "navFg",
                 )
-                val bg by animateColorAsState(
-                    if (isSelected) cs.primaryContainer.copy(alpha = 0.55f) else Color.Transparent,
+                val iconTint by animateColorAsState(
+                    if (isSelected) cs.primary else cs.onSurfaceVariant,
                     tween(180),
-                    label = "navBg",
+                    label = "navIcon",
                 )
                 Column(
                     Modifier
                         .weight(1f)
                         .clip(MaterialTheme.shapes.medium)
-                        .background(bg)
                         .clickable(role = Role.Tab, onClick = { onSelect(idx) })
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
                         Modifier
-                            .width(if (isSelected) 20.dp else 0.dp)
+                            .width(if (isSelected) 24.dp else 0.dp)
                             .height(2.5.dp)
                             .clip(CircleShape)
                             .background(cs.primary),
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Icon(icon, label, tint = fg, modifier = Modifier.size(21.dp))
+                    Spacer(Modifier.height(5.dp))
+                    Icon(icon, label, tint = iconTint, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.height(3.dp))
                     Text(label, style = MaterialTheme.typography.labelSmall, color = fg, maxLines = 1)
                 }

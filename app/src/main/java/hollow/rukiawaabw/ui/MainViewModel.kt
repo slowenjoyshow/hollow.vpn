@@ -277,6 +277,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 else -> ImportState.Done(due.size, "обновление подписок")
             }
             refreshing.value = false
+            if (importState.value is ImportState.Done) {
+                delay(3500)
+                if (importState.value is ImportState.Done) importState.value = ImportState.Idle
+            }
         }
     }
 

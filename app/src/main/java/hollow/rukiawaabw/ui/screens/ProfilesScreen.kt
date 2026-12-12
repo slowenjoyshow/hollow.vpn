@@ -69,6 +69,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import hollow.rukiawaabw.model.AwgProfile
 import hollow.rukiawaabw.model.PingResult
 import hollow.rukiawaabw.model.Profile
@@ -85,6 +86,7 @@ import hollow.rukiawaabw.ui.PingChip
 import hollow.rukiawaabw.ui.icons.HollowIcons
 import hollow.rukiawaabw.ui.profileEndpoint
 import hollow.rukiawaabw.ui.protocolIcon
+import hollow.rukiawaabw.ui.splitProfileBadge
 import hollow.rukiawaabw.ui.theme.LocalHollowTokens
 import hollow.rukiawaabw.ui.theme.TelemetryMono
 import hollow.rukiawaabw.ui.theme.panel
@@ -180,16 +182,33 @@ fun ProfilesScreen(vm: MainViewModel) {
                     )
                 }
                 if (profiles.isNotEmpty()) {
-                    IconButton(onClick = { vm.pingAll() }) {
-                        Icon(HollowIcons.Pulse, "Проверить пинг всех серверов", tint = cs.primary, modifier = Modifier.size(22.dp))
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .background(cs.surfaceContainerHigh)
+                            .border(BorderStroke(1.dp, tokens.hairline), MaterialTheme.shapes.small)
+                            .clickable { vm.pingAll() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(HollowIcons.Pulse, "Проверить пинг всех серверов", tint = cs.primary, modifier = Modifier.size(19.dp))
                     }
                 }
                 if (subs.isNotEmpty()) {
-                    if (refreshing) {
-                        CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp, color = cs.primary)
-                    } else {
-                        IconButton(onClick = { vm.refreshSubscriptions() }) {
-                            Icon(HollowIcons.Sync, "Обновить подписки", tint = cs.primary, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .background(cs.surfaceContainerHigh)
+                            .border(BorderStroke(1.dp, tokens.hairline), MaterialTheme.shapes.small)
+                            .clickable(enabled = !refreshing) { vm.refreshSubscriptions() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (refreshing) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = cs.primary)
+                        } else {
+                            Icon(HollowIcons.Sync, "Обновить подписки", tint = cs.primary, modifier = Modifier.size(19.dp))
                         }
                     }
                 }
@@ -252,7 +271,7 @@ fun ProfilesScreen(vm: MainViewModel) {
             }
 
             if (importState is ImportState.Done || importState is ImportState.Failed) {
-                ImportStatus(importState)
+                ImportStatus(importState, onDismiss = { vm.resetImport() })
                 Spacer(Modifier.height(10.dp))
             }
 
@@ -579,6 +598,8 @@ private fun ProfileRow(
     val fg = if (selected) cs.onPrimaryContainer else cs.onSurface
     val subFg = if (selected) cs.onPrimaryContainer.copy(alpha = 0.78f) else cs.onSurfaceVariant
 
+    val (badgeEmoji, displayName) = remember(profile.name) { splitProfileBadge(profile.name) }
+
     Row(
         modifier
             .fillMaxWidth()
@@ -594,17 +615,21 @@ private fun ProfileRow(
                 .background(if (selected) cs.primary else cs.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                protocolIcon(profile),
-                null,
-                Modifier.size(20.dp),
-                tint = if (selected) cs.onPrimary else cs.primary,
-            )
+            if (badgeEmoji != null) {
+                Text(badgeEmoji, fontSize = 19.sp)
+            } else {
+                Icon(
+                    protocolIcon(profile),
+                    null,
+                    Modifier.size(20.dp),
+                    tint = if (selected) cs.onPrimary else cs.primary,
+                )
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                profile.name,
+                displayName,
                 style = MaterialTheme.typography.titleSmall,
                 color = fg,
                 maxLines = 1,
@@ -651,15 +676,17 @@ private fun ProfileActionsSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = cs.surfaceContainer,
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(profile.name, style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
             Text(
@@ -699,11 +726,26 @@ private fun ProfileActionsSheet(
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    OutlinedButton(
-                        onClick = { showQr = false },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                    ) { Text("Назад") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = { showQr = false },
+                            modifier = Modifier.weight(1f),
+                            shape = MaterialTheme.shapes.medium,
+                        ) { Text("Назад") }
+                        Button(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(exported))
+                                vm.showNotice("Конфигурация скопирована")
+                                onDismiss()
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = MaterialTheme.shapes.medium,
+                        ) {
+                            Icon(HollowIcons.Copy, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Скопировать")
+                        }
+                    }
                 }
             } else if (renaming) {
                 OutlinedTextField(
@@ -732,7 +774,7 @@ private fun ProfileActionsSheet(
                 }
             } else {
                 Spacer(Modifier.height(2.dp))
-                SheetActionRow(HollowIcons.Edit, "Редактировать параметры") {
+                SheetActionRow(HollowIcons.Sliders, "Редактировать параметры") {
                     onEdit()
                 }
                 SheetActionRow(HollowIcons.QrCode, "Показать QR-код профиля") {
@@ -964,7 +1006,7 @@ private fun FileTab(importState: ImportState, onPickFile: () -> Unit) {
 }
 
 @Composable
-private fun ImportStatus(state: ImportState) {
+private fun ImportStatus(state: ImportState, onDismiss: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val tokens = LocalHollowTokens.current
     val visible = state is ImportState.Loading || state is ImportState.Done || state is ImportState.Failed
@@ -980,7 +1022,7 @@ private fun ImportStatus(state: ImportState) {
                 .fillMaxWidth()
                 .clip(MaterialTheme.shapes.medium)
                 .background(bg)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(start = 12.dp, end = if (onDismiss != null) 4.dp else 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             when (state) {
@@ -1000,7 +1042,13 @@ private fun ImportStatus(state: ImportState) {
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = fg,
+                modifier = Modifier.weight(1f),
             )
+            if (onDismiss != null && state !is ImportState.Loading) {
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(HollowIcons.Close, "Закрыть уведомление", Modifier.size(15.dp), tint = fg)
+                }
+            }
         }
     }
 }

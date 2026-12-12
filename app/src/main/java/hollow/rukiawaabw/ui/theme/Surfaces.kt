@@ -12,10 +12,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
 import hollow.rukiawaabw.model.AppSettings
 import hollow.rukiawaabw.model.BackgroundStyle
@@ -25,7 +28,7 @@ val LocalAppSettings = staticCompositionLocalOf { AppSettings() }
 /**
  * Фон прибора:
  * - Clean: чистая матовая поверхность.
- * - DotMatrix: калиброванная микросетка точек (шаг 18dp, прозрачность 5%) как текстура корпуса прибора.
+ * - DotMatrix: калиброванная микросетка точек, кэшированная через drawWithCache и рисуемая за 1 GPU-вызов drawPoints.
  * - TopGlow: деликатный верхний акцентный засвет для выделения зоны статуса.
  */
 @Composable
@@ -39,25 +42,40 @@ fun AppBackground(content: @Composable BoxScope.() -> Unit) {
             BackgroundStyle.Clean -> Unit
             BackgroundStyle.DotMatrix -> {
                 val dotColor = tokens.dotMatrix
-                Canvas(Modifier.fillMaxSize()) {
-                    val step = 18.dp.toPx()
-                    val r = 1.dp.toPx()
-                    var y = step * 0.5f
-                    while (y < size.height) {
-                        var x = step * 0.5f
-                        while (x < size.width) {
-                            drawCircle(dotColor, radius = r, center = Offset(x, y))
-                            x += step
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .drawWithCache {
+                            val step = 18.dp.toPx()
+                            val strokeW = 2.dp.toPx()
+                            val pts = ArrayList<Offset>(((size.width / step).toInt() + 1) * ((size.height / step).toInt() + 1))
+                            var y = step * 0.5f
+                            while (y < size.height) {
+                                var x = step * 0.5f
+                                while (x < size.width) {
+                                    pts.add(Offset(x, y))
+                                    x += step
+                                }
+                                y += step
+                            }
+                            onDrawBehind {
+                                drawPoints(
+                                    points = pts,
+                                    pointMode = PointMode.Points,
+                                    color = dotColor,
+                                    strokeWidth = strokeW,
+                                    cap = StrokeCap.Round,
+                                )
+                            }
                         }
-                        y += step
-                    }
-                }
+                )
             }
             BackgroundStyle.TopGlow -> {
+                val glowColor = cs.primary.copy(alpha = if (tokens.isDark) 0.16f else 0.10f)
                 Canvas(Modifier.fillMaxSize()) {
                     drawRect(
                         Brush.radialGradient(
-                            colors = listOf(cs.primary.copy(alpha = if (tokens.isDark) 0.16f else 0.10f), Color.Transparent),
+                            colors = listOf(glowColor, Color.Transparent),
                             center = Offset(size.width * 0.5f, 0f),
                             radius = size.width * 0.95f,
                         )

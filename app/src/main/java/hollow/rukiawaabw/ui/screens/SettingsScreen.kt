@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -90,7 +92,7 @@ private val DnsPresets = listOf(
 
 private val MtuPresets = listOf(1280, 1400, 1500)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(vm: MainViewModel) {
     val settings by vm.settings.collectAsState()
@@ -116,8 +118,8 @@ fun SettingsScreen(vm: MainViewModel) {
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp)
             .padding(top = 14.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -263,7 +265,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 range = 0.85f..1.25f,
             ) { v -> vm.updateSettings { it.copy(textScale = v) } }
             Spacer(Modifier.height(4.dp))
-            SwitchRow("Тактильный отклик", "Вибрация при нажатии портала и переключении вкладок", settings.haptics) { on ->
+            SwitchRow("Тактильный отклик", "Вибрация при подключении и переключении вкладок", settings.haptics) { on ->
                 vm.updateSettings { it.copy(haptics = on) }
             }
             Spacer(Modifier.height(10.dp))
@@ -287,9 +289,9 @@ fun SettingsScreen(vm: MainViewModel) {
         Section("Сеть и туннель") {
             Text("DNS-сервер", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 DnsPresets.forEach { (ip, label) ->
                     FilterChip(
@@ -719,6 +721,11 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChang
         Switch(
             checked = checked,
             onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = cs.onPrimary,
+                checkedTrackColor = cs.primary,
+                checkedIconColor = cs.primary,
+            ),
             thumbContent = if (checked) {
                 { Icon(HollowIcons.Check, null, Modifier.size(SwitchDefaults.IconSize)) }
             } else null,

@@ -331,7 +331,9 @@ private fun XrayJsonEditor(p: XrayProfile, onSave: (Profile) -> Unit, onCancel: 
     val tokens = LocalHollowTokens.current
     var name by remember(p.id) { mutableStateOf(p.name) }
     var endpoint by remember(p.id) { mutableStateOf(p.endpoint) }
-    var raw by remember(p.id) { mutableStateOf(p.rawJson) }
+    var raw by remember(p.id) {
+        mutableStateOf(runCatching { JSONObject(p.rawJson).toString(2) }.getOrDefault(p.rawJson))
+    }
     val jsonErr = remember(raw) {
         runCatching { JSONObject(raw) }.exceptionOrNull()?.message
     }
@@ -347,7 +349,7 @@ private fun XrayJsonEditor(p: XrayProfile, onSave: (Profile) -> Unit, onCancel: 
         supportingText = if (jsonErr != null) {
             { Text("Ошибка JSON: $jsonErr", color = tokens.signalBad) }
         } else {
-            { Text("Синтаксис JSON корректен") }
+            { Text("✓ Синтаксис JSON корректен", color = tokens.signalOk) }
         },
         textStyle = MaterialTheme.typography.bodySmall.merge(TelemetryMono),
         minLines = 8,

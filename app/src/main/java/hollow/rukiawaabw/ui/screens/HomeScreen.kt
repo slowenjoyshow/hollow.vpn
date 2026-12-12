@@ -91,6 +91,7 @@ import hollow.rukiawaabw.ui.fmtBytes
 import hollow.rukiawaabw.ui.icons.HollowIcons
 import hollow.rukiawaabw.ui.profileEndpoint
 import hollow.rukiawaabw.ui.protocolIcon
+import hollow.rukiawaabw.ui.splitProfileBadge
 import hollow.rukiawaabw.ui.theme.LocalHollowTokens
 import hollow.rukiawaabw.ui.theme.TelemetryMono
 import hollow.rukiawaabw.ui.theme.panel
@@ -188,8 +189,8 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = sidePad)
             .padding(top = 14.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(blockGap),
@@ -399,6 +400,9 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
         val activeSub = remember(current, subs) {
             current?.let { p -> subs.firstOrNull { p.id in it.profileIds && it.hasQuotaInfo } }
         }
+        val (activeBadge, activeCleanName) = remember(current?.name) {
+            if (current != null) splitProfileBadge(current.name) else null to "Узел не выбран"
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -415,18 +419,22 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
                     .border(BorderStroke(1.dp, tokens.hairline), MaterialTheme.shapes.medium),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    if (current != null) protocolIcon(current) else HollowIcons.Nodes,
-                    null,
-                    tint = if (current != null) cs.primary else cs.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
-                )
+                if (activeBadge != null) {
+                    Text(activeBadge, fontSize = 20.sp)
+                } else {
+                    Icon(
+                        if (current != null) protocolIcon(current) else HollowIcons.Nodes,
+                        null,
+                        tint = if (current != null) cs.primary else cs.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Активный узел", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                 Text(
-                    current?.name ?: "Узел не выбран",
+                    activeCleanName,
                     style = MaterialTheme.typography.titleMedium,
                     color = cs.onSurface,
                     maxLines = 1,
@@ -763,7 +771,7 @@ private fun BreakerConnectSwitch(
     val active = state == VpnState.Connected || state == VpnState.Connecting
     val trackBg by animateColorAsState(
         when (state) {
-            VpnState.Connected -> cs.primaryContainer
+            VpnState.Connected -> cs.primaryContainer.copy(alpha = if (tokens.isDark) 0.55f else 0.75f)
             VpnState.Connecting -> cs.surfaceContainerHigh
             VpnState.Error -> tokens.signalBadContainer
             VpnState.Disconnected -> cs.surfaceContainerLow
@@ -774,7 +782,7 @@ private fun BreakerConnectSwitch(
     val knobBg by animateColorAsState(
         when (state) {
             VpnState.Connected -> cs.primary
-            VpnState.Connecting -> cs.primary.copy(alpha = 0.7f)
+            VpnState.Connecting -> cs.primary.copy(alpha = 0.85f)
             VpnState.Error -> tokens.signalBad
             VpnState.Disconnected -> cs.surfaceContainerHighest
         },
@@ -782,6 +790,7 @@ private fun BreakerConnectSwitch(
         label = "breakerKnob",
     )
     val knobFg = if (active || state == VpnState.Error) cs.onPrimary else cs.onSurface
+    val knobBorder = if (active) cs.primary else tokens.hairlineStrong
     val desc = if (state == VpnState.Connected) "Отключить VPN" else "Подключить VPN"
 
     Row(
@@ -796,12 +805,14 @@ private fun BreakerConnectSwitch(
             .semantics { contentDescription = desc },
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Когда отключено: физический ползунок стоит СЛЕВА (ВЫКЛ), справа подсказка «ВКЛЮЧИТЬ».
+        // Когда подключено: ползунок перещёлкивается ВПРАВО (ВКЛ), слева подсказка «ОТКЛЮЧИТЬ».
         if (active) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Text(
-                    if (state == VpnState.Connected) "ВКЛ" else "ЗАПУСК…",
-                    style = MaterialTheme.typography.titleMedium.merge(TelemetryMono),
-                    color = cs.primary,
+                    "ОТКЛЮЧИТЬ",
+                    style = MaterialTheme.typography.labelLarge.merge(TelemetryMono),
+                    color = cs.onSurfaceVariant,
                 )
             }
         }
@@ -810,25 +821,38 @@ private fun BreakerConnectSwitch(
                 .weight(1f)
                 .height(60.dp)
                 .clip(MaterialTheme.shapes.medium)
-                .background(knobBg),
+                .background(knobBg)
+                .border(BorderStroke(1.dp, knobBorder), MaterialTheme.shapes.medium),
             contentAlignment = Alignment.Center,
         ) {
             if (state == VpnState.Connecting) {
                 CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = knobFg)
             } else {
-                Text(
-                    if (state == VpnState.Connected) "ОТКЛЮЧИТЬ" else "ПОДКЛЮЧИТЬ",
-                    style = MaterialTheme.typography.labelLarge.merge(TelemetryMono),
-                    color = knobFg,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (state == VpnState.Connected) tokens.signalOk else if (state == VpnState.Error) cs.onPrimary else cs.outline)
+                    )
+                    Text(
+                        when (state) {
+                            VpnState.Connected -> "ВКЛ"
+                            VpnState.Error -> "ОШИБКА"
+                            else -> "ВЫКЛ"
+                        },
+                        style = MaterialTheme.typography.titleMedium.merge(TelemetryMono),
+                        color = knobFg,
+                    )
+                }
             }
         }
         if (!active) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Text(
-                    "ВЫКЛ",
-                    style = MaterialTheme.typography.titleMedium.merge(TelemetryMono),
-                    color = cs.onSurfaceVariant,
+                    "ВКЛЮЧИТЬ",
+                    style = MaterialTheme.typography.labelLarge.merge(TelemetryMono),
+                    color = cs.primary,
                 )
             }
         }

@@ -126,6 +126,37 @@ fun protocolIcon(p: Profile): ImageVector = when (p) {
     is AwgProfile -> HollowIcons.ProtoAwg
 }
 
+/**
+ * Выделяет ведущий флаг/эмодзи из названия сервера (например "🇵🇱 Польша" -> "🇵🇱" to "Польша"),
+ * чтобы показывать флаг в левом слоте карточки вместо технического значка и экономить ширину текста.
+ */
+fun splitProfileBadge(name: String): Pair<String?, String> {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return null to name
+    val firstCp = trimmed.codePointAt(0)
+    // Региональный флаг (пара кодовых точек 0x1F1E6..0x1F1FF)
+    if (firstCp in 0x1F1E6..0x1F1FF) {
+        val len1 = Character.charCount(firstCp)
+        if (trimmed.length > len1) {
+            val secondCp = trimmed.codePointAt(len1)
+            if (secondCp in 0x1F1E6..0x1F1FF) {
+                val total = len1 + Character.charCount(secondCp)
+                val badge = trimmed.substring(0, total)
+                val rest = trimmed.substring(total).trimStart(' ', '⚡', '·', '-')
+                return badge to rest.ifBlank { trimmed }
+            }
+        }
+    }
+    // Одиночный эмодзи-символ в начале (например 🌐, 🎩, ⚡)
+    if (firstCp >= 0x2600 && firstCp != 0x2014) {
+        val total = Character.charCount(firstCp)
+        val badge = trimmed.substring(0, total)
+        val rest = trimmed.substring(total).trimStart(' ', '·', '-')
+        if (rest.isNotBlank()) return badge to rest
+    }
+    return null to trimmed
+}
+
 fun profileEndpoint(p: Profile): String = when (p) {
     is VlessProfile -> "${p.host}:${p.port} · ${p.network.uppercase(Locale.US)}"
     is VmessProfile -> "${p.host}:${p.port} · ${p.network.uppercase(Locale.US)}"
