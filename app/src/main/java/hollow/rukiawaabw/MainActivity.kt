@@ -69,8 +69,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import hollow.rukiawaabw.model.ThemeMode
+import hollow.rukiawaabw.ui.LocalIsEnglish
 import hollow.rukiawaabw.ui.MainViewModel
 import hollow.rukiawaabw.ui.icons.HollowIcons
+import hollow.rukiawaabw.ui.resolveIsEnglish
+import hollow.rukiawaabw.ui.tr
 import hollow.rukiawaabw.ui.screens.HomeScreen
 import hollow.rukiawaabw.ui.screens.ProfilesScreen
 import hollow.rukiawaabw.ui.screens.SettingsScreen
@@ -207,15 +210,19 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val navItems = remember {
+                val isEn = resolveIsEnglish(settings.appLanguage)
+                val navItems = remember(isEn) {
                     listOf(
-                        "Туннель" to HollowIcons.Portal,
-                        "Серверы" to HollowIcons.Nodes,
-                        "Настройки" to HollowIcons.Sliders,
+                        (if (isEn) "Tunnel" else "Туннель") to HollowIcons.Portal,
+                        (if (isEn) "Servers" else "Серверы") to HollowIcons.Nodes,
+                        (if (isEn) "Settings" else "Настройки") to HollowIcons.Sliders,
                     )
                 }
 
-                CompositionLocalProvider(LocalAppSettings provides settings) {
+                CompositionLocalProvider(
+                    LocalAppSettings provides settings,
+                    LocalIsEnglish provides isEn,
+                ) {
                     AppBackground {
                         Scaffold(
                             containerColor = Color.Transparent,
@@ -259,9 +266,14 @@ class MainActivity : ComponentActivity() {
                         if (askStatusNotif) {
                             AlertDialog(
                                 onDismissRequest = { askStatusNotif = false },
-                                title = { Text("Уведомление о статусе VPN") },
+                                title = { Text(tr("Уведомление о статусе VPN", "VPN status notification")) },
                                 text = {
-                                    Text("Показывать постоянное уведомление в шторке с активным сервером, таймером и кнопкой отключения? Без фоновых перерисовок. Настройку можно изменить позже.")
+                                    Text(
+                                        tr(
+                                            "Показывать постоянное уведомление в шторке с активным сервером, таймером и кнопкой отключения? Без фоновых перерисовок. Настройку можно изменить позже.",
+                                            "Show a persistent status notification with active server, timer, and disconnect button? Zero background redraws. You can change this later in Settings.",
+                                        )
+                                    )
                                 },
                                 confirmButton = {
                                     TextButton(
@@ -275,7 +287,7 @@ class MainActivity : ComponentActivity() {
                                                 startVpn()
                                             }
                                         },
-                                    ) { Text("Да, показывать") }
+                                    ) { Text(tr("Да, показывать", "Yes, show")) }
                                 },
                                 dismissButton = {
                                     TextButton(
@@ -284,7 +296,7 @@ class MainActivity : ComponentActivity() {
                                             vm.updateSettings { it.copy(notifPrompted = true, statusNotification = false) }
                                             startVpn()
                                         },
-                                    ) { Text("Не показывать") }
+                                    ) { Text(tr("Не показывать", "Do not show")) }
                                 },
                             )
                         }
@@ -292,7 +304,7 @@ class MainActivity : ComponentActivity() {
                         pendingIntent.value?.let { incoming ->
                             AlertDialog(
                                 onDismissRequest = { pendingIntent.value = null },
-                                title = { Text("Импортировать профиль?") },
+                                title = { Text(tr("Импортировать профиль?", "Import profile?")) },
                                 text = { Text(incoming.preview, maxLines = 4) },
                                 confirmButton = {
                                     TextButton(
@@ -302,10 +314,10 @@ class MainActivity : ComponentActivity() {
                                             if (incoming.text != null) vm.importText(incoming.text)
                                             else if (incoming.uri != null) vm.importUri(incoming.uri)
                                         },
-                                    ) { Text("Импортировать") }
+                                    ) { Text(tr("Импортировать", "Import")) }
                                 },
                                 dismissButton = {
-                                    TextButton(onClick = { pendingIntent.value = null }) { Text("Отмена") }
+                                    TextButton(onClick = { pendingIntent.value = null }) { Text(tr("Отмена", "Cancel")) }
                                 },
                             )
                         }

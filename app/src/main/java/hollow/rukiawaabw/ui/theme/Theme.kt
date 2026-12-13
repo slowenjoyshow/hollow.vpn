@@ -128,6 +128,8 @@ val Accent.seed: Color
         Accent.Phosphor -> Color(0xFF1DB97E)
         Accent.Cobalt -> Color(0xFF3E7BFA)
         Accent.Brass -> Color(0xFFD99B26)
+        Accent.Acid -> Color(0xFFA3E635)
+        Accent.Glacier -> Color(0xFF38BDF8)
         Accent.Mono -> Color(0xFF71717A)
         Accent.Dynamic -> Color(0xFFE6324B)
         Accent.Custom -> Color(0xFFE6324B)
@@ -317,6 +319,32 @@ private fun curatedScheme(accent: Accent, dark: Boolean, customHue: Float): Colo
         onLightAccentContainer = Color(0xFF3A2400),
         secondaryDark = Color(0xFF7FA9C9),
         secondaryLight = Color(0xFF2F5878),
+        dark = dark,
+    )
+    Accent.Acid -> buildInstrumentScheme(
+        darkAccent = Color(0xFFA3E635),
+        onDarkAccent = Color(0xFF101C00),
+        darkAccentContainer = Color(0xFF213008),
+        onDarkAccentContainer = Color(0xFFE2F9B8),
+        lightAccent = Color(0xFF4D7C0F),
+        onLightAccent = Color(0xFFFFFFFF),
+        lightAccentContainer = Color(0xFFE5F6C7),
+        onLightAccentContainer = Color(0xFF1A2E05),
+        secondaryDark = Color(0xFF5EEAD4),
+        secondaryLight = Color(0xFF0F766E),
+        dark = dark,
+    )
+    Accent.Glacier -> buildInstrumentScheme(
+        darkAccent = Color(0xFF38BDF8),
+        onDarkAccent = Color(0xFF021C29),
+        darkAccentContainer = Color(0xFF0B2738),
+        onDarkAccentContainer = Color(0xFFC8ECFE),
+        lightAccent = Color(0xFF0369A1),
+        onLightAccent = Color(0xFFFFFFFF),
+        lightAccentContainer = Color(0xFFD6EFFC),
+        onLightAccentContainer = Color(0xFF082F49),
+        secondaryDark = Color(0xFF94A3B8),
+        secondaryLight = Color(0xFF475569),
         dark = dark,
     )
     Accent.Mono -> buildInstrumentScheme(

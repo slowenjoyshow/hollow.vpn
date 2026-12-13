@@ -96,13 +96,37 @@
         <receiver
             android:name=".widget.HollowWidgetProvider"
             android:exported="true"
-            android:label="hollow.vpn">
+            android:label="hollow.vpn (4x1)">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/hollow_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.HollowMiniWidgetProvider"
+            android:exported="true"
+            android:label="hollow.vpn Mini (1x1)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hollow_widget_mini_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.HollowDeckWidgetProvider"
+            android:exported="true"
+            android:label="hollow.vpn Deck (4x2)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hollow_widget_deck_info" />
         </receiver>
     </application>
 </manifest>

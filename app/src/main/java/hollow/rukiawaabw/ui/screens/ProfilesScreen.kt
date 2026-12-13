@@ -87,6 +87,7 @@ import hollow.rukiawaabw.ui.icons.HollowIcons
 import hollow.rukiawaabw.ui.profileEndpoint
 import hollow.rukiawaabw.ui.protocolIcon
 import hollow.rukiawaabw.ui.splitProfileBadge
+import hollow.rukiawaabw.ui.tr
 import hollow.rukiawaabw.ui.theme.LocalHollowTokens
 import hollow.rukiawaabw.ui.theme.TelemetryMono
 import hollow.rukiawaabw.ui.theme.panel
@@ -174,9 +175,10 @@ fun ProfilesScreen(vm: MainViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Серверы", style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
+                    Text(tr("Серверы", "Servers"), style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
                     Text(
-                        if (profiles.isEmpty()) "Конфигурации не добавлены" else "Узлов: ${profiles.size}",
+                        if (profiles.isEmpty()) tr("Конфигурации не добавлены", "No profiles added")
+                        else "${tr("Узлов", "Nodes")}: ${profiles.size}",
                         style = MaterialTheme.typography.labelMedium.merge(TelemetryMono),
                         color = cs.onSurfaceVariant,
                     )
@@ -219,7 +221,7 @@ fun ProfilesScreen(vm: MainViewModel) {
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                    placeholder = { Text("Поиск по имени или адресу") },
+                    placeholder = { Text(tr("Поиск по имени или адресу", "Search by name or host")) },
                     leadingIcon = { Icon(HollowIcons.Search, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant) },
                     trailingIcon = if (query.isNotEmpty()) {
                         {
@@ -242,22 +244,36 @@ fun ProfilesScreen(vm: MainViewModel) {
                     FilterChip(
                         selected = settings.sortByPing,
                         onClick = { vm.updateSettings { it.copy(sortByPing = !it.sortByPing) } },
-                        label = { Text("По пингу") },
+                        label = { Text(tr("По пингу", "By ping")) },
                         leadingIcon = { Icon(HollowIcons.Pulse, null, Modifier.size(16.dp)) },
                     )
                     if (settings.favoriteIds.isNotEmpty()) {
                         FilterChip(
                             selected = onlyFav,
                             onClick = { onlyFav = !onlyFav },
-                            label = { Text("Избранные") },
+                            label = { Text(tr("Избранные", "Favorites")) },
                             leadingIcon = { Icon(HollowIcons.StarFilled, null, Modifier.size(15.dp)) },
                         )
                     }
                     AssistChip(
                         onClick = { vm.pickBest() },
-                        label = { Text("Лучший") },
+                        label = { Text(tr("Лучший", "Best")) },
                         leadingIcon = { Icon(HollowIcons.Target, null, Modifier.size(16.dp)) },
                     )
+                    val hasLocalProfiles = remember(profiles, subs) {
+                        val subIds = subs.flatMap { it.profileIds }.toSet()
+                        profiles.any { it.id !in subIds }
+                    }
+                    if (hasLocalProfiles) {
+                        AssistChip(
+                            onClick = { vm.removeDuplicateLocals() },
+                            label = { Text(tr("Убрать дубликаты", "Deduplicate")) },
+                        )
+                        AssistChip(
+                            onClick = { vm.removeFailedLocals() },
+                            label = { Text(tr("Удалить мёртвые", "Clean failed")) },
+                        )
+                    }
                     availableFilters.forEach { f ->
                         if (f != ProtoFilter.All) {
                             FilterChip(
@@ -394,7 +410,7 @@ fun ProfilesScreen(vm: MainViewModel) {
             contentColor = cs.onPrimary,
             shape = MaterialTheme.shapes.medium,
             icon = { Icon(HollowIcons.Plus, null, Modifier.size(20.dp)) },
-            text = { Text("Добавить узел") },
+            text = { Text(tr("Добавить узел", "Add node")) },
         )
     }
 

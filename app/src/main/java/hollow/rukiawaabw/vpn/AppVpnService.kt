@@ -22,6 +22,8 @@ import hollow.rukiawaabw.model.SettingsStore
 import hollow.rukiawaabw.model.VlessProfile
 import hollow.rukiawaabw.model.VmessProfile
 import hollow.rukiawaabw.model.XrayProfile
+import hollow.rukiawaabw.ui.resolveIsEnglish
+import hollow.rukiawaabw.ui.trSync
 import hollow.rukiawaabw.widget.HollowWidgetProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -88,9 +90,34 @@ class AppVpnService : VpnService() {
         when (intent?.action) {
             ACTION_STOP -> disconnect()
             ACTION_RECONNECT -> reconnect()
+            ACTION_NEXT_NODE -> switchNextNode()
             else -> connect()
         }
         return START_NOT_STICKY
+    }
+
+    private fun switchNextNode() {
+        val prev = job
+        scope.launch {
+            val store = ProfileStore(applicationContext)
+            val settings = SettingsStore(applicationContext).settings.first()
+            val all = store.profiles.first()
+            if (all.size < 2) return@launch
+            val favs = all.filter { it.id in settings.favoriteIds }
+            val pool = if (favs.size >= 2) favs else all
+            val curId = store.selectedId.first()
+            val curIdx = pool.indexOfFirst { it.id == curId }
+            val next = pool[(curIdx + 1) % pool.size]
+            store.select(next.id)
+            VpnStatus.log(LogLevel.Info, "Смена узла: ${next.name}")
+            if (VpnStatus.state.value == VpnState.Connected || VpnStatus.state.value == VpnState.Connecting) {
+                prev?.cancelAndJoin()
+                teardown(stopService = false, finalState = VpnState.Connecting)
+                connect()
+            } else {
+                HollowWidgetProvider.refreshAllSync(applicationContext)
+            }
+        }
     }
 
     private fun reconnect() {
@@ -98,19 +125,21 @@ class AppVpnService : VpnService() {
         scope.launch {
             VpnStatus.log(LogLevel.Info, "Переключение сервера: перезапуск туннеля")
             prev?.cancelAndJoin()
-            teardown(stopService = false)
+            teardown(stopService = false, finalState = VpnState.Connecting)
             connect()
         }
     }
 
     private var showStatusNotif = true
+    private var isEnNotif = false
 
     private fun connect() {
         if (job?.isActive == true) return
         ensureChannels()
-        startForeground(NOTIF_ID, notification(VpnState.Connecting, showStatusNotif))
         VpnStatus.state.value = VpnState.Connecting
         VpnStatus.error.value = null
+        startForeground(NOTIF_ID, notification(VpnState.Connecting, showStatusNotif))
+        HollowWidgetProvider.refreshAll(applicationContext)
         job = scope.launch {
             try {
                 val store = ProfileStore(applicationContext)
@@ -119,6 +148,7 @@ class AppVpnService : VpnService() {
                     ?: error("Профиль не выбран")
                 val settings = SettingsStore(applicationContext).settings.first()
                 showStatusNotif = settings.statusNotification
+                isEnNotif = resolveIsEnglish(settings.appLanguage)
                 startForeground(NOTIF_ID, notification(VpnState.Connecting, showStatusNotif))
                 VpnStatus.activeProfileName.value = profile.name
                 VpnStatus.activeProtocol.value = profile.protocolLabel
@@ -202,9 +232,8 @@ class AppVpnService : VpnService() {
             } catch (t: Throwable) {
                 val msg = t.message ?: t.toString()
                 VpnStatus.error.value = msg
-                VpnStatus.state.value = VpnState.Error
                 VpnStatus.log(LogLevel.Error, "Ошибка: $msg")
-                teardown(stopService = true)
+                teardown(stopService = true, finalState = VpnState.Error)
             }
         }
     }
@@ -236,16 +265,15 @@ class AppVpnService : VpnService() {
         scope.launch {
             VpnStatus.log(LogLevel.Info, "Отключение туннеля")
             prev?.cancelAndJoin()
-            teardown(stopService = true)
-            VpnStatus.state.value = VpnState.Disconnected
+            // ФИКС БАГА ВИДЖЕТА: выставляем Disconnected ДО обновления виджетов и ждём синхронный рефреш!
+            teardown(stopService = true, finalState = VpnState.Disconnected)
         }
     }
 
-    private suspend fun teardown(stopService: Boolean) {
+    private suspend fun teardown(stopService: Boolean, finalState: VpnState) {
         val started = VpnStatus.connectedAt.value
         val name = VpnStatus.activeProfileName.value
         val proto = VpnStatus.activeProtocol.value
-        // Финальное чтение трафика перед остановкой, чтобы история сессий была точной даже без опроса в фоне.
         val finalTraffic = runCatching { engine?.traffic() }.getOrNull() ?: VpnStatus.traffic.value
         val (rx, tx) = finalTraffic
         if (started != null && name != null) {
@@ -269,7 +297,8 @@ class AppVpnService : VpnService() {
         VpnStatus.connectedAt.value = null
         VpnStatus.tunnelPingMs.value = null
         VpnStatus.traffic.value = 0L to 0L
-        HollowWidgetProvider.refreshAll(applicationContext)
+        VpnStatus.state.value = finalState
+        HollowWidgetProvider.refreshAllSync(applicationContext)
         if (stopService) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -335,8 +364,11 @@ class AppVpnService : VpnService() {
             .setContentTitle(title)
             .setContentText(
                 when (state) {
-                    VpnState.Connected -> if (!proto.isNullOrBlank()) "Туннель активен · $proto" else "Туннель активен"
-                    VpnState.Connecting -> "Подключение…"
+                    VpnState.Connected -> {
+                        val activeLbl = trSync(isEnNotif, "Туннель активен", "Tunnel active")
+                        if (!proto.isNullOrBlank()) "$activeLbl · $proto" else activeLbl
+                    }
+                    VpnState.Connecting -> trSync(isEnNotif, "Подключение…", "Connecting…")
                     else -> ""
                 }
             )
@@ -349,8 +381,19 @@ class AppVpnService : VpnService() {
             )
             .addAction(
                 Notification.Action.Builder(
+                    Icon.createWithResource(this, hollow.rukiawaabw.R.drawable.ic_tile),
+                    trSync(isEnNotif, "След. узел", "Next node"),
+                    PendingIntent.getService(
+                        this, 2,
+                        Intent(this, AppVpnService::class.java).setAction(ACTION_NEXT_NODE),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                ).build()
+            )
+            .addAction(
+                Notification.Action.Builder(
                     Icon.createWithResource(this, hollow.rukiawaabw.R.drawable.ic_power),
-                    "Отключить",
+                    trSync(isEnNotif, "Отключить", "Disconnect"),
                     PendingIntent.getService(
                         this, 1,
                         Intent(this, AppVpnService::class.java).setAction(ACTION_STOP),
@@ -375,11 +418,13 @@ class AppVpnService : VpnService() {
     companion object {
         const val ACTION_STOP = "hollow.rukiawaabw.STOP"
         const val ACTION_RECONNECT = "hollow.rukiawaabw.RECONNECT"
+        const val ACTION_NEXT_NODE = "hollow.rukiawaabw.NEXT_NODE"
         private const val CHANNEL_ID = "vpn"
         private const val CHANNEL_SILENT_ID = "vpn_silent"
         private const val NOTIF_ID = 1
         fun start(c: Context) = c.startForegroundService(Intent(c, AppVpnService::class.java))
         fun stop(c: Context) = c.startService(Intent(c, AppVpnService::class.java).setAction(ACTION_STOP))
         fun reconnect(c: Context) = c.startForegroundService(Intent(c, AppVpnService::class.java).setAction(ACTION_RECONNECT))
+        fun nextNode(c: Context) = c.startService(Intent(c, AppVpnService::class.java).setAction(ACTION_NEXT_NODE))
     }
 }

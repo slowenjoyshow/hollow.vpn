@@ -75,7 +75,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val speedTest = MutableStateFlow<SpeedTestState>(SpeedTestState.Idle)
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        viewModelScope.launch { settingsStore.update(transform) }
+        viewModelScope.launch {
+            val prev = settings.value
+            settingsStore.update(transform)
+            val next = settingsStore.settings.first()
+            if (prev.widgetTheme != next.widgetTheme || prev.appLanguage != next.appLanguage) {
+                HollowWidgetProvider.refreshAll(appContext)
+            }
+        }
+    }
+
+    /** Удаляет дубликаты локальных профилей с одинаковым endpoint (host:port). */
+    fun removeDuplicateLocals() = viewModelScope.launch {
+        val subIds = subscriptions.value.flatMap { it.profileIds }.toSet()
+        val seen = HashSet<String>()
+        var removed = 0
+        for (p in profiles.value) {
+            if (p.id in subIds) continue
+            val key = "${p.protocolLabel}|${profileEndpoint(p)}"
+            if (!seen.add(key)) {
+                store.remove(p.id)
+                removed++
+            }
+        }
+        val en = resolveIsEnglish(settings.value.appLanguage)
+        notice.value = if (removed > 0) {
+            trSync(en, "Удалено дубликатов: $removed", "Removed duplicates: $removed")
+        } else {
+            trSync(en, "Дубликатов среди локальных профилей нет", "No local duplicates found")
+        }
+    }
+
+    /** Удаляет локальные профили, которые не ответили на пинг (PingResult.Failed). */
+    fun removeFailedLocals() = viewModelScope.launch {
+        val subIds = subscriptions.value.flatMap { it.profileIds }.toSet()
+        val failedIds = profiles.value
+            .filter { it.id !in subIds && pings.value[it.id] == PingResult.Failed }
+            .map { it.id }
+        failedIds.forEach { store.remove(it) }
+        val en = resolveIsEnglish(settings.value.appLanguage)
+        notice.value = if (failedIds.isNotEmpty()) {
+            trSync(en, "Удалено недоступных узлов: ${failedIds.size}", "Removed unreachable nodes: ${failedIds.size}")
+        } else {
+            trSync(en, "Недоступных локальных узлов нет (сначала проверь пинг)", "No failed local nodes (run ping first)")
+        }
     }
 
     val installedApps = MutableStateFlow<List<AppEntry>?>(null)

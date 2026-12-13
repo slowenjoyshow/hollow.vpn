@@ -92,6 +92,7 @@ import hollow.rukiawaabw.ui.icons.HollowIcons
 import hollow.rukiawaabw.ui.profileEndpoint
 import hollow.rukiawaabw.ui.protocolIcon
 import hollow.rukiawaabw.ui.splitProfileBadge
+import hollow.rukiawaabw.ui.tr
 import hollow.rukiawaabw.ui.theme.LocalHollowTokens
 import hollow.rukiawaabw.ui.theme.TelemetryMono
 import hollow.rukiawaabw.ui.theme.panel
@@ -218,7 +219,7 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
                     color = cs.onSurface,
                 )
                 Text(
-                    if (settings.splitMode == SplitMode.Off) "Весь трафик" else "Раздельное туннелирование",
+                    if (settings.splitMode == SplitMode.Off) tr("Весь трафик", "All traffic") else tr("Раздельное туннелирование", "Split tunneling"),
                     style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant,
                 )
@@ -268,8 +269,8 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
                 .padding(horizontal = 20.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (settings.homeLayout == HomeLayout.Breaker) {
-                BreakerConnectSwitch(
+            when (settings.homeLayout) {
+                HomeLayout.Breaker -> BreakerConnectSwitch(
                     state = state,
                     enabled = profile != null,
                     onClick = {
@@ -277,8 +278,16 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
                         onToggle()
                     },
                 )
-            } else {
-                PortalConnectDial(
+                HomeLayout.Radar -> RadarConnectModule(
+                    state = state,
+                    enabled = profile != null,
+                    reduceMotion = settings.reduceMotion,
+                    onClick = {
+                        if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onToggle()
+                    },
+                )
+                HomeLayout.Dial -> PortalConnectDial(
                     state = state,
                     enabled = profile != null,
                     reduceMotion = settings.reduceMotion,
@@ -297,10 +306,10 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         when (s) {
-                            VpnState.Disconnected -> "Отключено"
-                            VpnState.Connecting -> "Подключение…"
-                            VpnState.Connected -> "Туннель активен"
-                            VpnState.Error -> "Сбой подключения"
+                            VpnState.Disconnected -> tr("Отключено", "Disconnected")
+                            VpnState.Connecting -> tr("Подключение…", "Connecting…")
+                            VpnState.Connected -> tr("Туннель активен", "Tunnel active")
+                            VpnState.Error -> tr("Сбой подключения", "Connection error")
                         },
                         style = MaterialTheme.typography.headlineSmall,
                         color = if (s == VpnState.Error) tokens.signalBad else cs.onSurface,
@@ -308,13 +317,13 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
                     Spacer(Modifier.height(2.dp))
                     Text(
                         when (s) {
-                            VpnState.Disconnected -> if (profile == null) "Добавь сервер во вкладке «Серверы»" else "Нажми для запуска защищённого канала"
-                            VpnState.Connecting -> "Установка зашифрованного канала"
+                            VpnState.Disconnected -> if (profile == null) tr("Добавь сервер во вкладке «Серверы»", "Add a node in Servers tab") else tr("Нажми для запуска защищённого канала", "Tap to start encrypted tunnel")
+                            VpnState.Connecting -> tr("Установка зашифрованного канала", "Establishing encrypted channel")
                             VpnState.Connected -> buildString {
                                 append("DNS ${settings.remoteDns} · MTU ${settings.tunMtu}")
                                 if (settings.allowLanProxy) append(" · LAN :${XrayConfigBuilder.LOCAL_SOCKS_PORT}/:${XrayConfigBuilder.LOCAL_HTTP_PORT}")
                             }
-                            VpnState.Error -> "Проверь профиль или журнал событий"
+                            VpnState.Error -> tr("Проверь профиль или журнал событий", "Check profile or event log")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
@@ -356,13 +365,13 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickToolButton(
                     icon = HollowIcons.Target,
-                    label = "Лучший узел",
+                    label = tr("Лучший узел", "Best node"),
                     onClick = { vm.pickBest() },
                     modifier = Modifier.weight(1f),
                 )
                 QuickToolButton(
                     icon = HollowIcons.Globe,
-                    label = "Внешний IP",
+                    label = tr("Внешний IP", "Exit IP"),
                     active = exitIp is ExitIpState.Ok,
                     onClick = { vm.checkExitIp() },
                     modifier = Modifier.weight(1f),
@@ -371,14 +380,14 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickToolButton(
                     icon = HollowIcons.Gauge,
-                    label = "Тест скорости",
+                    label = tr("Тест скорости", "Speed test"),
                     active = speedTest is SpeedTestState.Done || speedTest is SpeedTestState.Running,
                     onClick = { vm.runSpeedTest() },
                     modifier = Modifier.weight(1f),
                 )
                 QuickToolButton(
                     icon = HollowIcons.Log,
-                    label = "Журнал",
+                    label = tr("Журнал", "Log"),
                     onClick = { showDiag = true },
                     modifier = Modifier.weight(1f),
                 )
@@ -432,7 +441,7 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Активный узел", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                Text(tr("Активный узел", "Active node"), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                 Text(
                     activeCleanName,
                     style = MaterialTheme.typography.titleMedium,
@@ -491,7 +500,7 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
         // ---------- Телеметрия скорости (асимметричный блок) ----------
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TelemetryCounter(
-                label = "Входящий",
+                label = tr("Входящий", "Download"),
                 speed = downSpeed,
                 total = traffic.first,
                 icon = HollowIcons.ArrowDown,
@@ -499,7 +508,7 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
                 modifier = Modifier.weight(1f),
             )
             TelemetryCounter(
-                label = "Исходящий",
+                label = tr("Исходящий", "Upload"),
                 speed = upSpeed,
                 total = traffic.second,
                 icon = HollowIcons.ArrowUp,
@@ -566,10 +575,10 @@ private fun StatusIndicator(state: VpnState) {
         Spacer(Modifier.width(7.dp))
         Text(
             when (state) {
-                VpnState.Connected -> "онлайн"
-                VpnState.Connecting -> "соединение"
-                VpnState.Error -> "ошибка"
-                VpnState.Disconnected -> "офлайн"
+                VpnState.Connected -> tr("онлайн", "online")
+                VpnState.Connecting -> tr("соединение", "connecting")
+                VpnState.Error -> tr("ошибка", "error")
+                VpnState.Disconnected -> tr("офлайн", "offline")
             },
             style = MaterialTheme.typography.labelMedium.merge(TelemetryMono),
             color = cs.onSurface,
@@ -853,6 +862,91 @@ private fun BreakerConnectSwitch(
                     "ВКЛЮЧИТЬ",
                     style = MaterialTheme.typography.labelLarge.merge(TelemetryMono),
                     color = cs.primary,
+                )
+            }
+        }
+    }
+}
+
+/** 3-й стиль модуля подключения: приборная полоса «Осциллограф / Радар» с клавишей запуска. */
+@Composable
+private fun RadarConnectModule(
+    state: VpnState,
+    enabled: Boolean,
+    reduceMotion: Boolean,
+    onClick: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val tokens = LocalHollowTokens.current
+    val connected = state == VpnState.Connected
+    val connecting = state == VpnState.Connecting
+    val phase = if ((connecting || connected) && !reduceMotion) {
+        val inf = rememberInfiniteTransition(label = "radar")
+        val p by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(if (connecting) 1100 else 2800, easing = LinearEasing)),
+            label = "radarPhase",
+        )
+        p
+    } else 0f
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(cs.surfaceContainerLow)
+            .border(BorderStroke(1.2.dp, if (connected) cs.primary else tokens.hairlineStrong), MaterialTheme.shapes.large)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Живая осциллограмма состояния слева
+        Canvas(Modifier.weight(1f).height(54.dp)) {
+            val midY = size.height / 2f
+            drawLine(tokens.hairline, Offset(0f, midY), Offset(size.width, midY), strokeWidth = 1.dp.toPx())
+            val waveColor = when (state) {
+                VpnState.Connected -> tokens.signalOk
+                VpnState.Connecting -> cs.primary
+                VpnState.Error -> tokens.signalBad
+                VpnState.Disconnected -> cs.outline
+            }
+            val path = Path()
+            val steps = 40
+            val amp = when {
+                connecting -> size.height * 0.36f
+                connected -> size.height * 0.22f
+                else -> 2.dp.toPx()
+            }
+            for (i in 0..steps) {
+                val t = i.toFloat() / steps
+                val x = t * size.width
+                val env = sin(t * PI).toFloat()
+                val y = midY + sin((t * 4.0 + phase * 2.0) * PI).toFloat() * amp * env
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, waveColor, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+
+        // Тактильная клавиша запуска справа
+        Box(
+            Modifier
+                .height(64.dp)
+                .width(126.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(if (connected || connecting) cs.primary else cs.surfaceContainerHighest)
+                .border(BorderStroke(1.dp, if (connected) cs.primary else tokens.hairlineStrong), MaterialTheme.shapes.medium),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (connecting) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = cs.onPrimary)
+            } else {
+                Text(
+                    if (connected) tr("СТОП", "STOP") else tr("ПУСК", "START"),
+                    style = MaterialTheme.typography.titleMedium.merge(TelemetryMono),
+                    color = if (connected) cs.onPrimary else cs.onSurface,
                 )
             }
         }

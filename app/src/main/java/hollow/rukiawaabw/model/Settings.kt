@@ -19,17 +19,23 @@ enum class ThemeMode { System, Dark, Light }
 /** Раздельное туннелирование: Off (всё через VPN), Exclude (выбранные мимо VPN), Only (через VPN только выбранные). */
 enum class SplitMode { Off, Exclude, Only }
 
-/** Текстура фона: Clean (матовый), DotMatrix (микросетка прибора), TopGlow (мягкий акцент сверху). */
-enum class BackgroundStyle { Clean, DotMatrix, TopGlow }
+/** Текстура фона: Clean (матовый), DotMatrix (микросетка), Scanlines (линии прибора), TopGlow (засвет). */
+enum class BackgroundStyle { Clean, DotMatrix, Scanlines, TopGlow }
 
-/** Стиль главного модуля подключения: Dial (круговой диск), Breaker (горизонтальный тактильный тумблер). */
-enum class HomeLayout { Dial, Breaker }
+/** Стиль главного модуля подключения: Dial (диск), Breaker (тумблер), Radar (приборная полоса). */
+enum class HomeLayout { Dial, Breaker, Radar }
 
 /** Плотность интерфейса: Compact (плотная телеметрия), Standard (сбалансированная). */
 enum class UiDensity { Compact, Standard }
 
+/** Оформление виджетов на рабочем столе. */
+enum class WidgetTheme { Obsidian, Light, Transparent, Crimson }
+
+/** Язык интерфейса приложения. */
+enum class AppLanguage { System, Ru, En }
+
 /** Авторские цветовые темы hollow.vpn. */
-enum class Accent { Hollow, Signal, Phosphor, Cobalt, Brass, Mono, Dynamic, Custom }
+enum class Accent { Hollow, Signal, Phosphor, Cobalt, Brass, Acid, Glacier, Mono, Dynamic, Custom }
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.Dark,
@@ -38,6 +44,8 @@ data class AppSettings(
     val bgStyle: BackgroundStyle = BackgroundStyle.DotMatrix,
     val homeLayout: HomeLayout = HomeLayout.Dial,
     val uiDensity: UiDensity = UiDensity.Standard,
+    val widgetTheme: WidgetTheme = WidgetTheme.Obsidian,
+    val appLanguage: AppLanguage = AppLanguage.System,
     val haptics: Boolean = true,
     val reduceMotion: Boolean = false,
     val statusNotification: Boolean = true,
@@ -79,6 +87,8 @@ private val K_AMOLED = booleanPreferencesKey("amoled")
 private val K_BG = stringPreferencesKey("bg_style")
 private val K_HOME_LAYOUT = stringPreferencesKey("home_layout")
 private val K_UI_DENSITY = stringPreferencesKey("ui_density")
+private val K_WIDGET_THEME = stringPreferencesKey("widget_theme")
+private val K_APP_LANG = stringPreferencesKey("app_language")
 private val K_HAPTICS = booleanPreferencesKey("haptics")
 private val K_REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
 private val K_STATUS_NOTIF = booleanPreferencesKey("status_notification")
@@ -130,6 +140,8 @@ private fun Preferences.toSettings() = AppSettings(
     bgStyle = parseBgStyle(this[K_BG]),
     homeLayout = this[K_HOME_LAYOUT]?.let { runCatching { HomeLayout.valueOf(it) }.getOrNull() } ?: HomeLayout.Dial,
     uiDensity = this[K_UI_DENSITY]?.let { runCatching { UiDensity.valueOf(it) }.getOrNull() } ?: UiDensity.Standard,
+    widgetTheme = this[K_WIDGET_THEME]?.let { runCatching { WidgetTheme.valueOf(it) }.getOrNull() } ?: WidgetTheme.Obsidian,
+    appLanguage = this[K_APP_LANG]?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() } ?: AppLanguage.System,
     haptics = this[K_HAPTICS] ?: true,
     reduceMotion = this[K_REDUCE_MOTION] ?: false,
     statusNotification = this[K_STATUS_NOTIF] ?: true,
@@ -165,6 +177,8 @@ private fun MutablePreferences.writeSettings(s: AppSettings) {
     this[K_BG] = s.bgStyle.name
     this[K_HOME_LAYOUT] = s.homeLayout.name
     this[K_UI_DENSITY] = s.uiDensity.name
+    this[K_WIDGET_THEME] = s.widgetTheme.name
+    this[K_APP_LANG] = s.appLanguage.name
     this[K_HAPTICS] = s.haptics
     this[K_REDUCE_MOTION] = s.reduceMotion
     this[K_STATUS_NOTIF] = s.statusNotification

@@ -1,7 +1,9 @@
 package hollow.rukiawaabw.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
+import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -58,11 +60,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import hollow.rukiawaabw.model.Accent
+import hollow.rukiawaabw.model.AppLanguage
 import hollow.rukiawaabw.model.BackgroundStyle
 import hollow.rukiawaabw.model.HomeLayout
 import hollow.rukiawaabw.model.NetworkUtils
@@ -70,10 +74,13 @@ import hollow.rukiawaabw.model.SplitMode
 import hollow.rukiawaabw.model.SubUserAgent
 import hollow.rukiawaabw.model.ThemeMode
 import hollow.rukiawaabw.model.UiDensity
+import hollow.rukiawaabw.model.WidgetTheme
 import hollow.rukiawaabw.model.XrayConfigBuilder
 import hollow.rukiawaabw.ui.DiagnosticsSheet
 import hollow.rukiawaabw.ui.MainViewModel
 import hollow.rukiawaabw.ui.icons.HollowIcons
+import hollow.rukiawaabw.ui.tr
+import hollow.rukiawaabw.ui.trSync
 import hollow.rukiawaabw.ui.theme.LocalHollowTokens
 import hollow.rukiawaabw.ui.theme.TelemetryMono
 import hollow.rukiawaabw.ui.theme.hueSeed
@@ -100,6 +107,7 @@ fun SettingsScreen(vm: MainViewModel) {
     val cs = MaterialTheme.colorScheme
     val tokens = LocalHollowTokens.current
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val dynamicOn = settings.accent == Accent.Dynamic && dynamicAvailable
     var showDiag by remember { mutableStateOf(false) }
@@ -125,9 +133,9 @@ fun SettingsScreen(vm: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column {
-            Text("Настройки", style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
+            Text(tr("Настройки", "Settings"), style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
             Text(
-                "Параметры оформления, сети и маршрутизации",
+                tr("Параметры оформления, виджетов, сети и маршрутизации", "Appearance, widgets, network, and routing"),
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
             )
@@ -136,8 +144,31 @@ fun SettingsScreen(vm: MainViewModel) {
         // ---------- Живое превью текущей темы прибора ----------
         ThemePreviewCard(accentName(settings.accent))
 
+        // ---------- Язык приложения ----------
+        Section(tr("Язык", "Language")) {
+            val langs = AppLanguage.entries
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                langs.forEachIndexed { idx, lang ->
+                    SegmentedButton(
+                        selected = settings.appLanguage == lang,
+                        onClick = { vm.updateSettings { it.copy(appLanguage = lang) } },
+                        shape = SegmentedButtonDefaults.itemShape(idx, langs.size),
+                    ) {
+                        Text(
+                            when (lang) {
+                                AppLanguage.System -> tr("Авто", "Auto")
+                                AppLanguage.Ru -> "Русский"
+                                AppLanguage.En -> "English"
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
         // ---------- Тема и палитра ----------
-        Section("Тема и палитра") {
+        Section(tr("Тема и палитра", "Theme & Palette")) {
             val modes = ThemeMode.entries
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 modes.forEachIndexed { index, mode ->
@@ -148,40 +179,37 @@ fun SettingsScreen(vm: MainViewModel) {
                     ) {
                         Text(
                             when (mode) {
-                                ThemeMode.System -> "Авто"
-                                ThemeMode.Dark -> "Тёмная"
-                                ThemeMode.Light -> "Светлая"
+                                ThemeMode.System -> tr("Авто", "Auto")
+                                ThemeMode.Dark -> tr("Тёмная", "Dark")
+                                ThemeMode.Light -> tr("Светлая", "Light")
                             }
                         )
                     }
                 }
             }
             Spacer(Modifier.height(14.dp))
-            SwitchRow("Чистый AMOLED", "Абсолютно чёрный фон в тёмном режиме", settings.amoled) { on ->
+            SwitchRow(tr("Чистый AMOLED", "Pure AMOLED"), tr("Абсолютно чёрный фон в тёмном режиме", "Pure black background in dark mode"), settings.amoled) { on ->
                 vm.updateSettings { it.copy(amoled = on) }
             }
             if (dynamicAvailable) {
                 Spacer(Modifier.height(12.dp))
                 SwitchRow(
-                    title = "Цвета из обоев",
-                    subtitle = "Material You: системная палитра Android 12+",
+                    title = tr("Цвета из обоев", "Wallpaper colors"),
+                    subtitle = tr("Material You: системная палитра Android 12+", "Material You dynamic palette on Android 12+"),
                     checked = dynamicOn,
                 ) { on -> vm.updateSettings { it.copy(accent = if (on) Accent.Dynamic else Accent.Hollow) } }
             }
             AnimatedVisibility(visible = !dynamicOn) {
                 Column {
                     Spacer(Modifier.height(14.dp))
-                    Text("Авторские палитры", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                    Text(tr("Авторские палитры", "Curated palettes"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
                     Spacer(Modifier.height(10.dp))
                     val choices = Accent.entries.filter { it != Accent.Dynamic }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        choices.take(4).forEach { a ->
-                            AccentSwatch(a, settings.accent == a, settings.customHue) { vm.updateSettings { s -> s.copy(accent = a) } }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        choices.drop(4).forEach { a ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        choices.forEach { a ->
                             AccentSwatch(a, settings.accent == a, settings.customHue) { vm.updateSettings { s -> s.copy(accent = a) } }
                         }
                     }
@@ -202,31 +230,35 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        // ---------- Поверхность и тактильность ----------
-        Section("Интерфейс") {
-            Text("Текстура фона", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+        // ---------- Поверхность, виджеты и тактильность ----------
+        Section(tr("Интерфейс и виджеты", "Interface & Widgets")) {
+            Text(tr("Текстура фона", "Background texture"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             val styles = BackgroundStyle.entries
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                styles.forEachIndexed { index, st ->
-                    SegmentedButton(
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                styles.forEach { st ->
+                    FilterChip(
                         selected = settings.bgStyle == st,
                         onClick = { vm.updateSettings { it.copy(bgStyle = st) } },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = styles.size),
-                    ) {
-                        Text(
-                            when (st) {
-                                BackgroundStyle.Clean -> "Чистый"
-                                BackgroundStyle.DotMatrix -> "Точки"
-                                BackgroundStyle.TopGlow -> "Засвет"
-                            },
-                            maxLines = 1,
-                        )
-                    }
+                        label = {
+                            Text(
+                                when (st) {
+                                    BackgroundStyle.Clean -> tr("Чистый", "Clean")
+                                    BackgroundStyle.DotMatrix -> tr("Точки", "Dots")
+                                    BackgroundStyle.Scanlines -> tr("Линии", "Scanlines")
+                                    BackgroundStyle.TopGlow -> tr("Засвет", "Glow")
+                                },
+                                maxLines = 1,
+                            )
+                        },
+                    )
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Text("Модуль подключения", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Text(tr("Модуль подключения", "Connect control"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             val layouts = HomeLayout.entries
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -235,11 +267,46 @@ fun SettingsScreen(vm: MainViewModel) {
                         selected = settings.homeLayout == lay,
                         onClick = { vm.updateSettings { it.copy(homeLayout = lay) } },
                         shape = SegmentedButtonDefaults.itemShape(idx, layouts.size),
-                    ) { Text(if (lay == HomeLayout.Dial) "Диск" else "Тумблер") }
+                    ) {
+                        Text(
+                            when (lay) {
+                                HomeLayout.Dial -> tr("Диск", "Dial")
+                                HomeLayout.Breaker -> tr("Тумблер", "Breaker")
+                                HomeLayout.Radar -> tr("Радар", "Radar")
+                            },
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Text("Плотность интерфейса", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Text(tr("Стиль виджетов", "Widget theme"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            val wThemes = WidgetTheme.entries
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                wThemes.forEach { wt ->
+                    FilterChip(
+                        selected = settings.widgetTheme == wt,
+                        onClick = { vm.updateSettings { it.copy(widgetTheme = wt) } },
+                        label = {
+                            Text(
+                                when (wt) {
+                                    WidgetTheme.Obsidian -> tr("Тёмный", "Obsidian")
+                                    WidgetTheme.Light -> tr("Светлый", "Light")
+                                    WidgetTheme.Transparent -> tr("Прозрачный", "Translucent")
+                                    WidgetTheme.Crimson -> "Crimson"
+                                },
+                                maxLines = 1,
+                            )
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(tr("Плотность интерфейса", "UI density"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             val densities = UiDensity.entries
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -248,7 +315,7 @@ fun SettingsScreen(vm: MainViewModel) {
                         selected = settings.uiDensity == d,
                         onClick = { vm.updateSettings { it.copy(uiDensity = d) } },
                         shape = SegmentedButtonDefaults.itemShape(idx, densities.size),
-                    ) { Text(if (d == UiDensity.Compact) "Компактный" else "Стандарт") }
+                    ) { Text(if (d == UiDensity.Compact) tr("Компактный", "Compact") else tr("Стандарт", "Standard")) }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -402,8 +469,17 @@ fun SettingsScreen(vm: MainViewModel) {
                     onClick = { vm.reconnectIfConnected() },
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.medium,
-                ) { Text("Применить сетевые настройки и переподключить") }
+                ) { Text(tr("Применить сетевые настройки и переподключить", "Apply network settings & reconnect")) }
             }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = {
+                    runCatching { context.startActivity(Intent(AndroidSettings.ACTION_VPN_SETTINGS)) }
+                        .onFailure { vm.showNotice(trSync(false, "Не удалось открыть системные настройки VPN", "Could not open VPN settings")) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+            ) { Text(tr("Системные настройки VPN (Kill Switch)", "Android VPN settings (Kill Switch)")) }
         }
 
         // ---------- Маршрутизация Xray (GeoIP / GeoSite + свои домены) ----------
@@ -817,6 +893,8 @@ private fun accentName(accent: Accent): String = when (accent) {
     Accent.Phosphor -> "Phosphor (осциллограф)"
     Accent.Cobalt -> "Cobalt (телеметрия)"
     Accent.Brass -> "Brass (тёплая латунь)"
+    Accent.Acid -> "Acid (кислотный лайм)"
+    Accent.Glacier -> "Glacier (ледяной голубой)"
     Accent.Mono -> "Mono (чистый графит)"
     Accent.Dynamic -> "Material You (из обоев)"
     Accent.Custom -> "Свой оттенок"

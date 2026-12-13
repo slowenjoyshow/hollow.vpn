@@ -70,6 +70,32 @@ fun AppBackground(content: @Composable BoxScope.() -> Unit) {
                         }
                 )
             }
+            BackgroundStyle.Scanlines -> {
+                val lineColor = tokens.dotMatrix
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .drawWithCache {
+                            val step = 12.dp.toPx()
+                            val strokeW = 1.dp.toPx()
+                            val pts = ArrayList<Offset>(((size.height / step).toInt() + 1) * 2)
+                            var y = step * 0.5f
+                            while (y < size.height) {
+                                pts.add(Offset(0f, y))
+                                pts.add(Offset(size.width, y))
+                                y += step
+                            }
+                            onDrawBehind {
+                                drawPoints(
+                                    points = pts,
+                                    pointMode = PointMode.Lines,
+                                    color = lineColor,
+                                    strokeWidth = strokeW,
+                                )
+                            }
+                        }
+                )
+            }
             BackgroundStyle.TopGlow -> {
                 val glowColor = cs.primary.copy(alpha = if (tokens.isDark) 0.16f else 0.10f)
                 Canvas(Modifier.fillMaxSize()) {

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_description">Статус туннеля, пинг, квота подписки и быстрое переключение VPN</string>
+    <string name="widget_description">Статус туннеля, пинг, смена узла и быстрое переключение VPN (4x1)</string>
+    <string name="widget_mini_description">Компактная кнопка Hollow Prism вкл/выкл VPN (1x1)</string>
+    <string name="widget_deck_description">Большая приборная панель со шкалой квоты и быстрыми действиями (4x2)</string>
 </resources>
