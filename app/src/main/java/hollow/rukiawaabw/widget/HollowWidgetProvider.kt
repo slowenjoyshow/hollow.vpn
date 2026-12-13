@@ -95,7 +95,7 @@ open class HollowWidgetProvider : AppWidgetProvider() {
             val activeSub = active?.let { p -> subs.firstOrNull { p.id in it.profileIds && it.hasQuotaInfo } }
 
             if (stdIds.isNotEmpty()) {
-                val v = buildStandard(context, state, pingMs, active?.name, activeSub?.formatQuotaSummary().orEmpty(), wTheme, isEn)
+                val v = buildStandard(context, state, pingMs, active?.name, activeSub?.formatQuotaSummary(isEn).orEmpty(), wTheme, isEn)
                 stdIds.forEach { mgr.updateAppWidget(it, v) }
             }
             if (miniIds.isNotEmpty()) {
@@ -103,7 +103,7 @@ open class HollowWidgetProvider : AppWidgetProvider() {
                 miniIds.forEach { mgr.updateAppWidget(it, v) }
             }
             if (deckIds.isNotEmpty()) {
-                val v = buildDeck(context, state, pingMs, active?.name, activeSub?.formatQuotaSummary().orEmpty(), activeSub?.usageFraction, wTheme, isEn)
+                val v = buildDeck(context, state, pingMs, active?.name, activeSub?.formatQuotaSummary(isEn).orEmpty(), activeSub?.usageFraction, wTheme, isEn)
                 deckIds.forEach { mgr.updateAppWidget(it, v) }
             }
         }

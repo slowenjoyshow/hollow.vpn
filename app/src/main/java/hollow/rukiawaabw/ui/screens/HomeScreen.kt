@@ -85,6 +85,7 @@ import hollow.rukiawaabw.model.VlessProfile
 import hollow.rukiawaabw.model.VmessProfile
 import hollow.rukiawaabw.model.XrayProfile
 import hollow.rukiawaabw.ui.DiagnosticsSheet
+import hollow.rukiawaabw.ui.LocalIsEnglish
 import hollow.rukiawaabw.ui.MainViewModel
 import hollow.rukiawaabw.ui.PingChip
 import hollow.rukiawaabw.ui.fmtBytes
@@ -405,12 +406,13 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
         }
 
         // ---------- Активный сервер ----------
+        val isEn = LocalIsEnglish.current
         val current = profile
         val activeSub = remember(current, subs) {
             current?.let { p -> subs.firstOrNull { p.id in it.profileIds && it.hasQuotaInfo } }
         }
-        val (activeBadge, activeCleanName) = remember(current?.name) {
-            if (current != null) splitProfileBadge(current.name) else null to "Узел не выбран"
+        val (activeBadge, activeCleanName) = remember(current?.name, isEn) {
+            if (current != null) splitProfileBadge(current.name) else null to if (isEn) "No node selected" else "Узел не выбран"
         }
         Row(
             Modifier
@@ -458,7 +460,7 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (activeSub != null) {
-                        val quota = activeSub.formatQuotaSummary()
+                        val quota = activeSub.formatQuotaSummary(isEn)
                         if (quota.isNotBlank()) {
                             Text(
                                 quota,
@@ -490,8 +492,8 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
                 Icon(HollowIcons.Pulse, null, tint = cs.primary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Задержка через туннель", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
-                    Text("Реальный HTTPS-запрос через сервер", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text(tr("Задержка через туннель", "Tunnel latency"), style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
+                    Text(tr("Реальный HTTPS-запрос через сервер", "Real HTTPS request via active node"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
                 PingChip(tunnelPing)
             }
@@ -526,10 +528,11 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
                     .padding(14.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("График за 60 сек", style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f))
+                    Text(tr("График за 60 сек", "60s throughput"), style = MaterialTheme.typography.titleSmall, color = cs.onSurface, modifier = Modifier.weight(1f))
                     val peak = maxOf(downHistory.maxOrNull() ?: 0f, upHistory.maxOrNull() ?: 0f)
+                    val unitPerSec = if (isEn) "/s" else "/с"
                     Text(
-                        "пик ${fmtBytes(peak.toLong())}/с",
+                        "${tr("пик", "peak")} ${fmtBytes(peak.toLong(), isEn)}$unitPerSec",
                         style = MaterialTheme.typography.labelMedium.merge(TelemetryMono),
                         color = cs.onSurfaceVariant,
                     )
@@ -538,8 +541,8 @@ fun HomeScreen(vm: MainViewModel, onToggle: () -> Unit, onOpenProfiles: () -> Un
                 SpeedGraph(downHistory, upHistory, Modifier.fillMaxWidth().height(104.dp))
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    LegendDot(cs.primary, "входящий")
-                    LegendDot(cs.secondary, "исходящий")
+                    LegendDot(cs.primary, tr("входящий", "download"))
+                    LegendDot(cs.secondary, tr("исходящий", "upload"))
                 }
             }
         }
@@ -819,7 +822,7 @@ private fun BreakerConnectSwitch(
         if (active) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Text(
-                    "ОТКЛЮЧИТЬ",
+                    tr("ОТКЛЮЧИТЬ", "DISCONNECT"),
                     style = MaterialTheme.typography.labelLarge.merge(TelemetryMono),
                     color = cs.onSurfaceVariant,
                 )
@@ -846,9 +849,9 @@ private fun BreakerConnectSwitch(
                     )
                     Text(
                         when (state) {
-                            VpnState.Connected -> "ВКЛ"
-                            VpnState.Error -> "ОШИБКА"
-                            else -> "ВЫКЛ"
+                            VpnState.Connected -> tr("ВКЛ", "ON")
+                            VpnState.Error -> tr("ОШИБКА", "ERR")
+                            else -> tr("ВЫКЛ", "OFF")
                         },
                         style = MaterialTheme.typography.titleMedium.merge(TelemetryMono),
                         color = knobFg,
@@ -859,7 +862,7 @@ private fun BreakerConnectSwitch(
         if (!active) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Text(
-                    "ВКЛЮЧИТЬ",
+                    tr("ВКЛЮЧИТЬ", "CONNECT"),
                     style = MaterialTheme.typography.labelLarge.merge(TelemetryMono),
                     color = cs.primary,
                 )
@@ -1111,6 +1114,7 @@ private fun TelemetryCounter(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val isEn = LocalIsEnglish.current
     Column(
         modifier
             .panel(shape = MaterialTheme.shapes.large, container = cs.surfaceContainer)
@@ -1123,13 +1127,13 @@ private fun TelemetryCounter(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "${fmtBytes(speed.toLong())}/с",
+            "${fmtBytes(speed.toLong(), isEn)}${if (isEn) "/s" else "/с"}",
             style = MaterialTheme.typography.titleLarge.merge(TelemetryMono),
             color = cs.onSurface,
             maxLines = 1,
         )
         Text(
-            "всего ${fmtBytes(total)}",
+            "${tr("всего", "total")} ${fmtBytes(total, isEn)}",
             style = MaterialTheme.typography.labelSmall.merge(TelemetryMono),
             color = cs.onSurfaceVariant,
             maxLines = 1,

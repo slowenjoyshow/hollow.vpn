@@ -81,6 +81,7 @@ import hollow.rukiawaabw.model.XrayProfile
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import hollow.rukiawaabw.ui.ImportState
+import hollow.rukiawaabw.ui.LocalIsEnglish
 import hollow.rukiawaabw.ui.MainViewModel
 import hollow.rukiawaabw.ui.PingChip
 import hollow.rukiawaabw.ui.icons.HollowIcons
@@ -136,6 +137,7 @@ fun ProfilesScreen(vm: MainViewModel) {
         }
     }
 
+    val isEn = LocalIsEnglish.current
     val cs = MaterialTheme.colorScheme
     val tokens = LocalHollowTokens.current
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -339,7 +341,7 @@ fun ProfilesScreen(vm: MainViewModel) {
                                         id = sub.id,
                                         title = sub.name,
                                         note = sub.announce,
-                                        quotaText = if (sub.hasQuotaInfo) sub.formatQuotaSummary() else "",
+                                        quotaText = if (sub.hasQuotaInfo) sub.formatQuotaSummary(isEn) else "",
                                         quotaFraction = sub.usageFraction,
                                         items = items,
                                         isSub = true,

@@ -50,30 +50,39 @@ data class Subscription(
     val usageFraction: Float?
         get() = if (totalBytes > 0L) (usedBytes.toDouble() / totalBytes.toDouble()).toFloat().coerceIn(0f, 1f) else null
 
-    fun formatQuotaSummary(): String {
+    fun formatQuotaSummary(isEn: Boolean = false): String {
         val parts = mutableListOf<String>()
         if (totalBytes > 0L) {
-            parts += "${fmtQuotaBytes(usedBytes)} / ${fmtQuotaBytes(totalBytes)}"
+            parts += "${fmtQuotaBytes(usedBytes, isEn)} / ${fmtQuotaBytes(totalBytes, isEn)}"
         } else if (usedBytes > 0L) {
-            parts += "использовано ${fmtQuotaBytes(usedBytes)}"
+            parts += if (isEn) "used ${fmtQuotaBytes(usedBytes, true)}" else "использовано ${fmtQuotaBytes(usedBytes, false)}"
         }
         if (expireAtSec > 0L) {
             val nowSec = System.currentTimeMillis() / 1000L
             if (expireAtSec <= nowSec) {
-                parts += "истекла"
+                parts += if (isEn) "expired" else "истекла"
             } else {
                 val df = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault())
-                parts += "до ${df.format(Date(expireAtSec * 1000L))}"
+                parts += if (isEn) "until ${df.format(Date(expireAtSec * 1000L))}" else "до ${df.format(Date(expireAtSec * 1000L))}"
             }
         }
         return parts.joinToString(" · ")
     }
 
-    private fun fmtQuotaBytes(b: Long): String = when {
-        b < 1024L * 1024L -> String.format(Locale.US, "%.0f КБ", b / 1024.0)
-        b < 1024L * 1024L * 1024L -> String.format(Locale.US, "%.1f МБ", b / 1048576.0)
-        b < 1024L * 1024L * 1024L * 1024L -> String.format(Locale.US, "%.1f ГБ", b / 1073741824.0)
-        else -> String.format(Locale.US, "%.2f ТБ", b / 1099511627776.0)
+    private fun fmtQuotaBytes(b: Long, isEn: Boolean): String = if (isEn) {
+        when {
+            b < 1024L * 1024L -> String.format(Locale.US, "%.0f KB", b / 1024.0)
+            b < 1024L * 1024L * 1024L -> String.format(Locale.US, "%.1f MB", b / 1048576.0)
+            b < 1024L * 1024L * 1024L * 1024L -> String.format(Locale.US, "%.1f GB", b / 1073741824.0)
+            else -> String.format(Locale.US, "%.2f TB", b / 1099511627776.0)
+        }
+    } else {
+        when {
+            b < 1024L * 1024L -> String.format(Locale.US, "%.0f КБ", b / 1024.0)
+            b < 1024L * 1024L * 1024L -> String.format(Locale.US, "%.1f МБ", b / 1048576.0)
+            b < 1024L * 1024L * 1024L * 1024L -> String.format(Locale.US, "%.1f ГБ", b / 1073741824.0)
+            else -> String.format(Locale.US, "%.2f ТБ", b / 1099511627776.0)
+        }
     }
 }
 

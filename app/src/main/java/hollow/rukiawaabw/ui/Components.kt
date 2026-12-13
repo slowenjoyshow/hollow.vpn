@@ -81,17 +81,18 @@ fun pingColors(result: PingResult?): Pair<Color, Color> {
     }
 }
 
-fun pingText(result: PingResult?): String = when (result) {
-    null -> "пинг"
+fun pingText(result: PingResult?, isEn: Boolean = false): String = when (result) {
+    null -> if (isEn) "ping" else "пинг"
     PingResult.Testing -> ""
-    is PingResult.Ok -> "${result.ms} мс"
-    PingResult.Failed -> "ошибка"
+    is PingResult.Ok -> if (isEn) "${result.ms} ms" else "${result.ms} мс"
+    PingResult.Failed -> if (isEn) "failed" else "ошибка"
     is PingResult.Unsupported -> result.label
 }
 
 /** Индикатор задержки в табличном моноширинном шрифте. */
 @Composable
 fun PingChip(result: PingResult?, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    val isEn = LocalIsEnglish.current
     val (container, content) = pingColors(result)
     val shape = MaterialTheme.shapes.small
     val base = modifier
@@ -109,7 +110,7 @@ fun PingChip(result: PingResult?, modifier: Modifier = Modifier, onClick: (() ->
             CircularProgressIndicator(Modifier.size(12.dp), color = content, strokeWidth = 1.8.dp)
         } else {
             Text(
-                pingText(result),
+                pingText(result, isEn),
                 style = MaterialTheme.typography.labelMedium.merge(TelemetryMono),
                 color = content,
                 maxLines = 1,
@@ -165,11 +166,20 @@ fun profileEndpoint(p: Profile): String = when (p) {
     is AwgProfile -> "AmneziaWG UDP"
 }
 
-fun fmtBytes(b: Long): String = when {
-    b < 1024 -> "$b Б"
-    b < 1024 * 1024 -> String.format(Locale.US, "%.1f КБ", b / 1024.0)
-    b < 1024L * 1024 * 1024 -> String.format(Locale.US, "%.1f МБ", b / 1048576.0)
-    else -> String.format(Locale.US, "%.2f ГБ", b / 1073741824.0)
+fun fmtBytes(b: Long, isEn: Boolean = false): String = if (isEn) {
+    when {
+        b < 1024 -> "$b B"
+        b < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", b / 1024.0)
+        b < 1024L * 1024 * 1024 -> String.format(Locale.US, "%.1f MB", b / 1048576.0)
+        else -> String.format(Locale.US, "%.2f GB", b / 1073741824.0)
+    }
+} else {
+    when {
+        b < 1024 -> "$b Б"
+        b < 1024 * 1024 -> String.format(Locale.US, "%.1f КБ", b / 1024.0)
+        b < 1024L * 1024 * 1024 -> String.format(Locale.US, "%.1f МБ", b / 1048576.0)
+        else -> String.format(Locale.US, "%.2f ГБ", b / 1073741824.0)
+    }
 }
 
 fun fmtDuration(sec: Long): String {
@@ -206,14 +216,15 @@ fun DiagnosticsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Диагностика", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
+                    Text(tr("Диагностика", "Diagnostics"), style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
                     Text(
-                        if (tab == 0) "События ядра и туннеля" else "Завершённые сессии на устройстве",
+                        if (tab == 0) tr("События ядра и туннеля", "Core and tunnel events")
+                        else tr("Завершённые сессии на устройстве", "Completed sessions on this device"),
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                     )
                 }
-                TextButton(onClick = onDismiss) { Text("Закрыть") }
+                TextButton(onClick = onDismiss) { Text(tr("Закрыть", "Close")) }
             }
             Spacer(Modifier.height(12.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -221,12 +232,12 @@ fun DiagnosticsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                     selected = tab == 0,
                     onClick = { tab = 0 },
                     shape = SegmentedButtonDefaults.itemShape(0, 2),
-                ) { Text("Журнал (${logs.size})") }
+                ) { Text("${tr("Журнал", "Log")} (${logs.size})") }
                 SegmentedButton(
                     selected = tab == 1,
                     onClick = { tab = 1 },
                     shape = SegmentedButtonDefaults.itemShape(1, 2),
-                ) { Text("Сессии (${sessions.size})") }
+                ) { Text("${tr("Сессии", "Sessions")} (${sessions.size})") }
             }
             Spacer(Modifier.height(14.dp))
 
@@ -234,8 +245,8 @@ fun DiagnosticsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                 if (logs.isEmpty()) {
                     EmptyDiagBlock(
                         icon = HollowIcons.Log,
-                        title = "Журнал пуст",
-                        subtitle = "События появятся после подключения к серверу, проверки IP или обновления подписок.",
+                        title = tr("Журнал пуст", "Log is empty"),
+                        subtitle = tr("События появятся после подключения к серверу, проверки IP или обновления подписок.", "Events will appear after connecting, checking IP, or refreshing subscriptions."),
                     )
                 } else {
                     LazyColumn(

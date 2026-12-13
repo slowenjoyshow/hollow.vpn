@@ -77,6 +77,7 @@ import hollow.rukiawaabw.model.UiDensity
 import hollow.rukiawaabw.model.WidgetTheme
 import hollow.rukiawaabw.model.XrayConfigBuilder
 import hollow.rukiawaabw.ui.DiagnosticsSheet
+import hollow.rukiawaabw.ui.LocalIsEnglish
 import hollow.rukiawaabw.ui.MainViewModel
 import hollow.rukiawaabw.ui.icons.HollowIcons
 import hollow.rukiawaabw.ui.tr
@@ -104,6 +105,7 @@ private val MtuPresets = listOf(1280, 1400, 1500)
 fun SettingsScreen(vm: MainViewModel) {
     val settings by vm.settings.collectAsState()
     val vpnState by VpnStatus.state.collectAsState()
+    val isEn = LocalIsEnglish.current
     val cs = MaterialTheme.colorScheme
     val tokens = LocalHollowTokens.current
     val clipboard = LocalClipboardManager.current
@@ -142,7 +144,7 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         // ---------- Живое превью текущей темы прибора ----------
-        ThemePreviewCard(accentName(settings.accent))
+        ThemePreviewCard(accentName(settings.accent, isEn))
 
         // ---------- Язык приложения ----------
         Section(tr("Язык", "Language")) {
@@ -214,14 +216,14 @@ fun SettingsScreen(vm: MainViewModel) {
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(accentName(settings.accent), style = MaterialTheme.typography.labelMedium, color = cs.onSurface)
+                    Text(accentName(settings.accent, isEn), style = MaterialTheme.typography.labelMedium, color = cs.onSurface)
                 }
             }
             AnimatedVisibility(visible = !dynamicOn && settings.accent == Accent.Custom) {
                 Column {
                     Spacer(Modifier.height(8.dp))
                     SettingSlider(
-                        label = "Оттенок акцента",
+                        label = tr("Оттенок акцента", "Accent hue"),
                         valueLabel = "${settings.customHue.toInt()}°",
                         value = settings.customHue,
                         range = 0f..360f,
@@ -320,29 +322,33 @@ fun SettingsScreen(vm: MainViewModel) {
             }
             Spacer(Modifier.height(12.dp))
             SettingSlider(
-                label = "Скругление углов",
+                label = tr("Скругление углов", "Corner radius"),
                 valueLabel = String.format(Locale.US, "%.1f×", settings.cornerScale),
                 value = settings.cornerScale,
                 range = 0.4f..1.4f,
             ) { v -> vm.updateSettings { it.copy(cornerScale = v) } }
             SettingSlider(
-                label = "Размер текста",
+                label = tr("Размер текста", "Text scale"),
                 valueLabel = String.format(Locale.US, "%d%%", (settings.textScale * 100).toInt()),
                 value = settings.textScale,
                 range = 0.85f..1.25f,
             ) { v -> vm.updateSettings { it.copy(textScale = v) } }
             Spacer(Modifier.height(4.dp))
-            SwitchRow("Тактильный отклик", "Вибрация при подключении и переключении вкладок", settings.haptics) { on ->
-                vm.updateSettings { it.copy(haptics = on) }
-            }
-            Spacer(Modifier.height(10.dp))
-            SwitchRow("Уменьшение анимаций", "Отключает непрерывное вращение диска подключения", settings.reduceMotion) { on ->
-                vm.updateSettings { it.copy(reduceMotion = on) }
-            }
+            SwitchRow(
+                tr("Тактильный отклик", "Haptic feedback"),
+                tr("Вибрация при подключении и переключении вкладок", "Vibrate on connect and tab switches"),
+                settings.haptics,
+            ) { on -> vm.updateSettings { it.copy(haptics = on) } }
             Spacer(Modifier.height(10.dp))
             SwitchRow(
-                "Уведомление о статусе VPN",
-                "Показывать сервер, таймер и кнопку отключения в шторке без фоновых обновлений",
+                tr("Уменьшение анимаций", "Reduce motion"),
+                tr("Отключает непрерывное вращение диска подключения", "Disables continuous dial and radar animations"),
+                settings.reduceMotion,
+            ) { on -> vm.updateSettings { it.copy(reduceMotion = on) } }
+            Spacer(Modifier.height(10.dp))
+            SwitchRow(
+                tr("Уведомление о статусе VPN", "VPN status notification"),
+                tr("Показывать сервер, таймер и кнопку отключения в шторке без фоновых обновлений", "Show active server, timer, and disconnect action without background redraws"),
                 settings.statusNotification,
             ) { on ->
                 vm.updateSettings { it.copy(notifPrompted = true, statusNotification = on) }
@@ -353,8 +359,8 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         // ---------- Сеть и туннель (реальные настройки AppVpnService) ----------
-        Section("Сеть и туннель") {
-            Text("DNS-сервер", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+        Section(tr("Сеть и туннель", "Network & Tunnel")) {
+            Text(tr("DNS-сервер", "DNS server"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -377,17 +383,17 @@ fun SettingsScreen(vm: MainViewModel) {
             OutlinedTextField(
                 value = settings.remoteDns,
                 onValueChange = { v -> vm.updateSettings { it.copy(remoteDns = v.trim()) } },
-                label = { Text("Адрес DNS") },
+                label = { Text(tr("Адрес DNS", "DNS address")) },
                 isError = !dnsValid,
                 supportingText = if (!dnsValid) {
-                    { Text("Укажи корректный IPv4/IPv6 (иначе сработает 1.1.1.1)") }
+                    { Text(tr("Укажи корректный IPv4/IPv6 (иначе сработает 1.1.1.1)", "Enter a valid IPv4/IPv6 (otherwise 1.1.1.1 is used)")) }
                 } else null,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
             )
             Spacer(Modifier.height(14.dp))
-            Text("MTU туннеля", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Text(tr("MTU туннеля", "Tunnel MTU"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 MtuPresets.forEachIndexed { idx, mtu ->
@@ -399,29 +405,32 @@ fun SettingsScreen(vm: MainViewModel) {
                 }
             }
             Spacer(Modifier.height(14.dp))
-            SwitchRow("Маршрутизация IPv6", "Передавать IPv6-трафик внутри туннеля", settings.ipv6) { on ->
+            SwitchRow(tr("Маршрутизация IPv6", "IPv6 routing"), tr("Передавать IPv6-трафик внутри туннеля", "Route IPv6 traffic through the tunnel"), settings.ipv6) { on ->
                 vm.updateSettings { it.copy(ipv6 = on) }
             }
             Spacer(Modifier.height(10.dp))
-            SwitchRow("Обход локальной сети (LAN)", "Устройства в домашней сети доступны напрямую", settings.bypassLan) { on ->
+            SwitchRow(tr("Обход локальной сети (LAN)", "Bypass local network (LAN)"), tr("Устройства в домашней сети доступны напрямую", "Access local devices directly"), settings.bypassLan) { on ->
                 vm.updateSettings { it.copy(bypassLan = on) }
             }
             Spacer(Modifier.height(10.dp))
             SwitchRow(
-                "Переподключать при смене сервера",
-                "Автоматически перезапускает активный туннель при выборе другого узла",
+                tr("Переподключать при смене сервера", "Auto-reconnect on switch"),
+                tr("Автоматически перезапускает активный туннель при выборе другого узла", "Automatically reconnects when selecting another node"),
                 settings.autoReconnect,
             ) { on -> vm.updateSettings { it.copy(autoReconnect = on) } }
             Spacer(Modifier.height(10.dp))
             SwitchRow(
-                "Auto-Failover (автопереключение)",
-                "При обрыве туннеля Xray сам находит и включает живой резервный узел",
+                tr("Auto-Failover (автопереключение)", "Auto-Failover"),
+                tr("При обрыве туннеля Xray сам находит и включает живой резервный узел", "Automatically switches to a working fallback node on tunnel drop"),
                 settings.autoFailover,
             ) { on -> vm.updateSettings { it.copy(autoFailover = on) } }
             Spacer(Modifier.height(10.dp))
             SwitchRow(
-                "Прокси для локальной сети (LAN Share)",
-                "Открывает SOCKS5 :${XrayConfigBuilder.LOCAL_SOCKS_PORT} и HTTP :${XrayConfigBuilder.LOCAL_HTTP_PORT} на 0.0.0.0 для ноутбука, ТВ и консолей",
+                tr("Прокси для локальной сети (LAN Share)", "LAN Proxy Share"),
+                tr(
+                    "Открывает SOCKS5 :${XrayConfigBuilder.LOCAL_SOCKS_PORT} и HTTP :${XrayConfigBuilder.LOCAL_HTTP_PORT} на 0.0.0.0 для ноутбука, ТВ и консолей",
+                    "Exposes SOCKS5 :${XrayConfigBuilder.LOCAL_SOCKS_PORT} and HTTP :${XrayConfigBuilder.LOCAL_HTTP_PORT} on 0.0.0.0 for LAN devices",
+                ),
                 settings.allowLanProxy,
             ) { on -> vm.updateSettings { it.copy(allowLanProxy = on) } }
             if (settings.allowLanProxy) {
@@ -483,23 +492,23 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         // ---------- Маршрутизация Xray (GeoIP / GeoSite + свои домены) ----------
-        Section("Маршрутизация (Xray)") {
+        Section(tr("Маршрутизация (Xray)", "Routing (Xray)")) {
             SwitchRow(
-                "Обход сайтов и IP РФ",
-                "geoip:ru и geosite:category-ru идут напрямую мимо VPN",
+                tr("Обход сайтов и IP РФ", "Bypass RU sites & IPs"),
+                tr("geoip:ru и geosite:category-ru идут напрямую мимо VPN", "Route geoip:ru and geosite:category-ru directly"),
                 settings.routeBypassRu,
             ) { on -> vm.updateSettings { it.copy(routeBypassRu = on) } }
             Spacer(Modifier.height(10.dp))
             SwitchRow(
-                "Блокировка рекламы",
-                "Отбрасывает рекламные домены по базе geosite:category-ads-all",
+                tr("Блокировка рекламы", "Block ads"),
+                tr("Отбрасывает рекламные домены по базе geosite:category-ads-all", "Block ad domains via geosite:category-ads-all"),
                 settings.routeBlockAds,
             ) { on -> vm.updateSettings { it.copy(routeBlockAds = on) } }
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = settings.directDomains,
                 onValueChange = { v -> vm.updateSettings { it.copy(directDomains = v) } },
-                label = { Text("Прямые домены (мимо VPN)") },
+                label = { Text(tr("Прямые домены (мимо VPN)", "Direct domains (bypass VPN)")) },
                 placeholder = { Text("sberbank.ru, gosuslugi.ru") },
                 minLines = 2,
                 maxLines = 4,
@@ -510,7 +519,7 @@ fun SettingsScreen(vm: MainViewModel) {
             OutlinedTextField(
                 value = settings.blockDomains,
                 onValueChange = { v -> vm.updateSettings { it.copy(blockDomains = v) } },
-                label = { Text("Заблокированные домены") },
+                label = { Text(tr("Заблокированные домены", "Blocked domains")) },
                 placeholder = { Text("ads.example.com, tracker.net") },
                 minLines = 2,
                 maxLines = 4,
@@ -519,14 +528,14 @@ fun SettingsScreen(vm: MainViewModel) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Правила применяются к VLESS, VMess, Trojan, Shadowsocks и Xray JSON при следующем подключении.",
+                tr("Правила применяются к VLESS, VMess, Trojan, Shadowsocks и Xray JSON при следующем подключении.", "Rules apply to VLESS, VMess, Trojan, Shadowsocks, and Xray JSON on next connect."),
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
             )
         }
 
         // ---------- Раздельное туннелирование ----------
-        Section("Раздельное туннелирование") {
+        Section(tr("Раздельное туннелирование", "Split tunneling")) {
             var pickApps by remember { mutableStateOf(false) }
             val modes = SplitMode.entries
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -538,9 +547,9 @@ fun SettingsScreen(vm: MainViewModel) {
                     ) {
                         Text(
                             when (mode) {
-                                SplitMode.Off -> "Выкл"
-                                SplitMode.Exclude -> "Обход"
-                                SplitMode.Only -> "Только"
+                                SplitMode.Off -> tr("Выкл", "Off")
+                                SplitMode.Exclude -> tr("Обход", "Bypass")
+                                SplitMode.Only -> tr("Только", "Only")
                             },
                             maxLines = 1,
                         )
@@ -550,9 +559,9 @@ fun SettingsScreen(vm: MainViewModel) {
             Spacer(Modifier.height(10.dp))
             Text(
                 when (settings.splitMode) {
-                    SplitMode.Off -> "Весь трафик устройства направляется через VPN."
-                    SplitMode.Exclude -> "Выбранные приложения идут напрямую, остальные через VPN."
-                    SplitMode.Only -> "Через VPN работают только выбранные приложения."
+                    SplitMode.Off -> tr("Весь трафик устройства направляется через VPN.", "All device traffic goes through VPN.")
+                    SplitMode.Exclude -> tr("Выбранные приложения идут напрямую, остальные через VPN.", "Selected apps bypass VPN; all others use VPN.")
+                    SplitMode.Only -> tr("Через VPN работают только выбранные приложения.", "Only selected apps use VPN.")
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
@@ -566,12 +575,15 @@ fun SettingsScreen(vm: MainViewModel) {
                 ) {
                     Icon(HollowIcons.AppsSplit, null, Modifier.size(17.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (settings.splitApps.isEmpty()) "Выбрать приложения" else "Выбрано приложений: ${settings.splitApps.size}")
+                    Text(
+                        if (settings.splitApps.isEmpty()) tr("Выбрать приложения", "Select apps")
+                        else "${tr("Выбрано приложений", "Selected apps")}: ${settings.splitApps.size}"
+                    )
                 }
                 if (settings.splitMode == SplitMode.Only && settings.splitApps.isEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Выбери хотя бы одно приложение для режима «Только».",
+                        tr("Выбери хотя бы одно приложение для режима «Только».", "Select at least one app for Only mode."),
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.signalBad,
                     )
@@ -581,17 +593,17 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         // ---------- Серверы и подписки ----------
-        Section("Серверы и подписки") {
+        Section(tr("Серверы и подписки", "Servers & Subscriptions")) {
             SwitchRow(
-                "Автопроверка пинга",
-                "Измеряет TCP-задержку до серверов при открытии вкладки",
+                tr("Автопроверка пинга", "Auto-ping servers"),
+                tr("Измеряет TCP-задержку до серверов при открытии вкладки", "Measures TCP latency when opening Servers tab"),
                 settings.autoPing,
             ) { on -> vm.updateSettings { it.copy(autoPing = on) } }
             Spacer(Modifier.height(14.dp))
-            Text("User-Agent для подписок", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Text(tr("User-Agent для подписок", "Subscription User-Agent"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
             Text(
-                "Если панель не принимает hollow.vpn/${vm.appVersion}, выбери совместимый клиент.",
+                tr("Если панель не принимает hollow.vpn/${vm.appVersion}, выбери совместимый клиент.", "If your panel rejects hollow.vpn/${vm.appVersion}, pick a compatible client."),
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
             )
@@ -613,7 +625,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 OutlinedTextField(
                     value = settings.customUserAgent,
                     onValueChange = { v -> vm.updateSettings { it.copy(customUserAgent = v) } },
-                    label = { Text("Пользовательский User-Agent") },
+                    label = { Text(tr("Пользовательский User-Agent", "Custom User-Agent")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.medium,
@@ -628,23 +640,23 @@ fun SettingsScreen(vm: MainViewModel) {
                     .border(BorderStroke(1.dp, tokens.hairline), MaterialTheme.shapes.small)
                     .clickable {
                         clipboard.setText(AnnotatedString(vm.hwid))
-                        vm.showNotice("HWID скопирован")
+                        vm.showNotice(trSync(isEn, "HWID скопирован", "HWID copied"))
                     }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("HWID устройства", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                    Text(tr("HWID устройства", "Device HWID"), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                     Text(vm.hwid, style = MaterialTheme.typography.bodySmall.merge(TelemetryMono), color = cs.onSurface)
                 }
-                Icon(HollowIcons.Copy, "Копировать HWID", Modifier.size(17.dp), tint = cs.primary)
+                Icon(HollowIcons.Copy, tr("Копировать HWID", "Copy HWID"), Modifier.size(17.dp), tint = cs.primary)
             }
         }
 
         // ---------- Резервная копия и массовый экспорт ----------
-        Section("Резервная копия и экспорт") {
+        Section(tr("Резервная копия и экспорт", "Backup & Export")) {
             Text(
-                "Облачный бэкап Android отключён ради приватности. Сохраняй профили, подписки, правила маршрутизации и настройки темы локально в файл.",
+                tr("Облачный бэкап Android отключён ради приватности. Сохраняй профили, подписки, правила маршрутизации и настройки темы локально в файл.", "Android cloud backup is disabled for privacy. Export profiles, subscriptions, routing, and theme settings to a local file."),
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
             )
@@ -654,25 +666,25 @@ fun SettingsScreen(vm: MainViewModel) {
                     onClick = { backupCreateLauncher.launch("hollow-vpn-backup.json") },
                     modifier = Modifier.weight(1f),
                     shape = MaterialTheme.shapes.medium,
-                ) { Text("Экспорт .json", maxLines = 1) }
+                ) { Text(tr("Экспорт .json", "Export .json"), maxLines = 1) }
                 OutlinedButton(
                     onClick = { backupRestoreLauncher.launch(arrayOf("application/json", "*/*")) },
                     modifier = Modifier.weight(1f),
                     shape = MaterialTheme.shapes.medium,
-                ) { Text("Импорт .json", maxLines = 1) }
+                ) { Text(tr("Импорт .json", "Import .json"), maxLines = 1) }
             }
             Spacer(Modifier.height(10.dp))
-            Text("Массовый экспорт локальных профилей", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Text(tr("Массовый экспорт локальных профилей", "Bulk export local profiles"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
                         val txt = vm.exportLocalProfilesText()
                         if (txt.isBlank()) {
-                            vm.showNotice("Нет локальных профилей для копирования")
+                            vm.showNotice(trSync(isEn, "Нет локальных профилей для копирования", "No local profiles to copy"))
                         } else {
                             clipboard.setText(AnnotatedString(txt))
-                            vm.showNotice("Все локальные профили скопированы")
+                            vm.showNotice(trSync(isEn, "Все локальные профили скопированы", "All local profiles copied"))
                         }
                     },
                     modifier = Modifier.weight(1f),
@@ -680,7 +692,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 ) {
                     Icon(HollowIcons.Copy, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("В буфер", maxLines = 1)
+                    Text(tr("В буфер", "Copy all"), maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = { exportTxtLauncher.launch("hollow-vpn-profiles.txt") },
@@ -689,7 +701,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 ) {
                     Icon(HollowIcons.FileImport, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("В .txt", maxLines = 1)
+                    Text(tr("В .txt", "Save .txt"), maxLines = 1)
                 }
             }
         }
@@ -702,7 +714,7 @@ fun SettingsScreen(vm: MainViewModel) {
         ) {
             Icon(HollowIcons.Log, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Открыть журнал и историю сессий")
+            Text(tr("Открыть журнал и историю сессий", "Open log & session history"))
         }
 
         Text(
@@ -743,7 +755,8 @@ private fun ThemePreviewCard(themeLabel: String) {
         Column(Modifier.weight(1f)) {
             Text(themeLabel, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
             Text(
-                if (tokens.isDark) "Тёмный приборный профиль" else "Светлый приборный профиль",
+                if (tokens.isDark) tr("Тёмный приборный профиль", "Dark instrument profile")
+                else tr("Светлый приборный профиль", "Light instrument profile"),
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
             )
@@ -887,15 +900,30 @@ private fun AccentSwatch(accent: Accent, selected: Boolean, customHue: Float, on
     }
 }
 
-private fun accentName(accent: Accent): String = when (accent) {
-    Accent.Hollow -> "Hollow (фирменный малиновый)"
-    Accent.Signal -> "Signal (оранжевый прибор)"
-    Accent.Phosphor -> "Phosphor (осциллограф)"
-    Accent.Cobalt -> "Cobalt (телеметрия)"
-    Accent.Brass -> "Brass (тёплая латунь)"
-    Accent.Acid -> "Acid (кислотный лайм)"
-    Accent.Glacier -> "Glacier (ледяной голубой)"
-    Accent.Mono -> "Mono (чистый графит)"
-    Accent.Dynamic -> "Material You (из обоев)"
-    Accent.Custom -> "Свой оттенок"
+private fun accentName(accent: Accent, isEn: Boolean = false): String = if (isEn) {
+    when (accent) {
+        Accent.Hollow -> "Hollow (signature crimson)"
+        Accent.Signal -> "Signal (safety orange)"
+        Accent.Phosphor -> "Phosphor (oscilloscope)"
+        Accent.Cobalt -> "Cobalt (telemetry blue)"
+        Accent.Brass -> "Brass (warm amber)"
+        Accent.Acid -> "Acid (signal lime)"
+        Accent.Glacier -> "Glacier (ice cyan)"
+        Accent.Mono -> "Mono (pure graphite)"
+        Accent.Dynamic -> "Material You (wallpaper)"
+        Accent.Custom -> "Custom hue"
+    }
+} else {
+    when (accent) {
+        Accent.Hollow -> "Hollow (фирменный малиновый)"
+        Accent.Signal -> "Signal (оранжевый прибор)"
+        Accent.Phosphor -> "Phosphor (осциллограф)"
+        Accent.Cobalt -> "Cobalt (телеметрия)"
+        Accent.Brass -> "Brass (тёплая латунь)"
+        Accent.Acid -> "Acid (кислотный лайм)"
+        Accent.Glacier -> "Glacier (ледяной голубой)"
+        Accent.Mono -> "Mono (чистый графит)"
+        Accent.Dynamic -> "Material You (из обоев)"
+        Accent.Custom -> "Свой оттенок"
+    }
 }
